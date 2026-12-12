@@ -2001,7 +2001,7 @@ def notify_combo_edit(edit):
         return False
 
 
-def _read_back(ctrl, text, replace):
+def _read_back(ctrl, text, replace, wait_s=1.2):
     """After typing into a field, read what it contains and say whether the typed text is really there (empty if it cannot be read)."""
     v = field_value(ctrl)
     if v is None:
@@ -2009,6 +2009,9 @@ def _read_back(ctrl, text, replace):
     norm = v.replace("\r\n", "\n").replace("\r", "").strip()
     flat = lambda s: s.replace("\r", "").replace("\n", "")                  # many apps report a multi-line field with its line breaks dropped
     ok = (norm == text.strip() or flat(norm) == flat(text.strip())) if replace else (text.strip() in norm or flat(text.strip()) in flat(norm))
+    if not ok and wait_s > 0:                     # many apps publish a new value a moment after taking it: ask again before warning
+        time.sleep(0.2)
+        return _read_back(ctrl, text, replace, wait_s - 0.2)
     tail = norm[-50:] if len(norm) > 50 else norm
     return " | read back: " + ("the field now contains the text" if ok else "WARNING: the field does NOT contain the typed text") + f' ("{tail}")'
 
@@ -2236,7 +2239,7 @@ def key(query, name, point=None):
     """Single keys by message, no focus. Shortcuts (ctrl+s...) go through actions.shortcut: the app's own command, never real keys."""
     hwnd = find_window(query)
     name = normalize_key(name); parts = name.split("+")
-    if reads_raw_keyboard(hwnd):                 # key messages never reach it: the key is delivered inside the app (rawkeys)
+    if name != "alt+f4" and reads_raw_keyboard(hwnd):   # key messages never reach it: delivered inside the app (rawkeys). alt+f4 is a close request
         return raw_key(hwnd, name, point)
     surf = surface(hwnd)
     if surf == "remote":

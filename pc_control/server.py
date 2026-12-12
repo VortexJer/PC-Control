@@ -557,6 +557,22 @@ def _behind_file():
     return os.path.join(HOME, "behind.txt")
 
 
+def _minimized_hint(found, just_opened_minimized):
+    """Any app: minimized, many show only part of their content. Said when something is missing in one we have just opened so."""
+    if not (just_opened_minimized and found.startswith("NOT found")):
+        return ""
+    return (" | you just opened it minimized and a minimized app may hide content: close it (key alt+f4) and open it again with "
+            "open_app(behind=true)")
+
+
+def _recovered_note(windows):
+    """An office program can open with the unsaved work of an earlier session: that is the user's document, not an empty one."""
+    if not any(re.search(r"(?i)autorecupera|autorecover|\[(recuperado|recovered)\]", w.get("title", "")) for w in windows):
+        return ""
+    return (" | WARNING: it opened a RECOVERED document with the user's unsaved work, not an empty one: do not type into it, "
+            "save it or discard it unless the user asked for that document")
+
+
 def _learned_behind():
     """Programs that could not be read minimized (a name per line): from now on open_app starts them behind the user's windows."""
     try:
@@ -866,13 +882,29 @@ def _act_body(hwnd, hidden, fn, note="", focus_guard=None, roi=None):
         elif pix == "" and delta.startswith(("change not measurable", "no change in the UI tree", "no previous reading")):
             delta = "nothing changed on screen (pixels compared before and after)"
         elif pix == "" and delta == "no changes":
-            delta = "no changes (nothing changed on screen either)"
+            delta = NOTHING
+    if delta == NOTHING and result.startswith("ok"):
+        delta = _late_change(hwnd, pic0, roi)
     _tr("pixels")
     extra = []
     if note: extra.append(note)
     if hwnd in _LAST_NOTICE:
         extra.append(f"the user took {_LAST_NOTICE.pop(hwnd)} s to put the window back as it was after the notice, and I carried on by myself")
     return f"{result} | changes: {delta} | {verdict(result, delta)}" + "".join(f" | {e}" for e in extra) + _tr_report()
+
+
+NOTHING = "no changes (nothing changed on screen either)"
+LATE_S = 0.8
+
+
+def _late_change(hwnd, pic0, roi):
+    """Any app: some react a moment after the action (a page starting to load, a list filling). Look once more before saying that
+    nothing happened."""
+    time.sleep(LATE_S)
+    later = core.changes(str(hwnd))
+    if later != "no changes" and not later.startswith(("change not measurable", "no change in the UI tree", "no previous reading")):
+        return later
+    return (win32gui.IsWindow(hwnd) and core.pixel_change(pic0, core.snap(hwnd), roi)) or NOTHING
 
 
 def _surface_tag(h):
@@ -953,7 +985,8 @@ def look(window: str, mode: str = "auto", find: str = "", wait: float = 0, confi
                 text = squeeze.text(text)
                 return f"console {len(text) // 4}tok | exact text of the console screen, no OCR | shell pid {pid}\n{text}"
         if find:
-            return actions.find(str(hwnd), find, wait)
+            found = actions.find(str(hwnd), find, wait)
+            return found + _minimized_hint(found, win32gui.IsIconic(hwnd) and _mine(hwnd) and _fresh(hwnd))
         r = core.look(str(hwnd), mode)
         advice = ""
         if r["mode"] == "none" and _mine(hwnd):
@@ -1780,7 +1813,7 @@ def open_app(command: str, behind: bool = False, hidden: bool = False, confirm: 
     note = "" if kept else " | NOTE: the app took the keyboard focus although it is behind the other windows: it receives keys until the user clicks another window, so do not assume their typing goes to their own app"
     found = f" | started as {resolved[:80]} ({how})" if how not in ("", "as written") else ""
     jnote = " | Java app: started with the accessibility bridge" if env is not None else ""
-    return f"pid {r['pid']} | {ws} | {where}{found}{jnote}{note}"
+    return f"pid {r['pid']} | {ws} | {where}{found}{jnote}{note}{_recovered_note(r['windows'])}"
 
 
 def _clean_old_log():

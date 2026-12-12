@@ -748,7 +748,7 @@ def select_option(ctrl, text):
                 p = getattr(pick, getter)()
                 if p:
                     getattr(p, call)()
-                    return f"ok (option «{(pick.Name or '')[:40]}» selected through UI Automation)" + _readback(ctrl, pick.Name or text)
+                    return f"ok (option «{(pick.Name or '')[:40]}» selected through UI Automation)" + _open_hint(_readback(ctrl, pick.Name or text))
             except Exception:
                 continue
         return None
@@ -785,6 +785,11 @@ def _readback(ctrl, text):
             return ""
     ok = text.strip().lower() in (v or "").lower()
     return f" | read back: " + ("the control now shows it" if ok else "WARNING: it shows something else") + f' ("{(v or "")[:40]}")'
+
+
+def _open_hint(readback):
+    """Selecting an entry does not open it (a start screen's templates, a file list): say what does."""
+    return readback + (" | if it should have opened something, click it again with double=true" if "WARNING" in readback else "")
 
 
 # ---------- find (and wait) ----------
