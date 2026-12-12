@@ -2012,19 +2012,28 @@ def notify_combo_edit(edit):
         return False
 
 
-def _read_back(ctrl, text, replace, wait_s=1.2):
+def _read_back(ctrl, text, replace, wait_s=1.2, expected=None):
     """After typing into a field, read what it contains and say whether the typed text is really there (empty if it cannot be read)."""
     v = field_value(ctrl)
     if v is None:
+        if expected is not None and wait_s > 0:
+            time.sleep(min(0.2, wait_s))
+            return _read_back(ctrl, text, replace, max(0, wait_s - 0.2), expected)
         return ""
-    norm = v.replace("\r\n", "\n").replace("\r", "").strip()
-    flat = lambda s: s.replace("\r", "").replace("\n", "")                  # many apps report a multi-line field with its line breaks dropped
-    ok = (norm == text.strip() or flat(norm) == flat(text.strip())) if replace else (text.strip() in norm or flat(text.strip()) in flat(norm))
+    if expected is not None:
+        normalize = lambda s: s.replace("\r\n", "\n").replace("\r", "\n")
+        norm = normalize(v)
+        ok = norm == normalize(expected)
+    else:
+        norm = v.replace("\r\n", "\n").replace("\r", "").strip()
+        flat = lambda s: s.replace("\r", "").replace("\n", "")
+        ok = (norm == text.strip() or flat(norm) == flat(text.strip())) if replace else (text.strip() in norm or flat(text.strip()) in flat(norm))
     if not ok and wait_s > 0:                     # many apps publish a new value a moment after taking it: ask again before warning
-        time.sleep(0.2)
-        return _read_back(ctrl, text, replace, wait_s - 0.2)
+        time.sleep(min(0.2, wait_s))
+        return _read_back(ctrl, text, replace, max(0, wait_s - 0.2), expected)
     tail = norm[-50:] if len(norm) > 50 else norm
-    return " | read back: " + ("the field now contains the text" if ok else "WARNING: the field does NOT contain the typed text") + f' ("{tail}")'
+    detail = " (exact full value)" if expected is not None else f' ("{tail}")'
+    return " | read back: " + ("the field now contains the text" if ok else "WARNING: the field does NOT contain the typed text") + detail
 
 
 def _edit_selection(hwnd):
@@ -2064,7 +2073,13 @@ def _set_accessible_text(ctrl, text, replace):
             value = text if replace else str(old) + text
             if pat.SetValue(value) is False:
                 continue
-            return "ok (UI Automation " + ("LegacyIAccessible.SetValue" if "Legacy" in getter else "SetValue") + ")" + _read_back(ctrl, text, replace)
+            method = "UI Automation " + ("LegacyIAccessible.SetValue" if "Legacy" in getter else "SetValue")
+            back = _read_back(ctrl, text, replace, expected=value)
+            if not back:
+                return "unconfirmed: " + method + " returned but the field value cannot be read; check before retrying"
+            if back.startswith(" | read back: WARNING:"):
+                return "unconfirmed: " + method + back
+            return "ok (" + method + ")" + back
         except Exception:
             continue
     return None

@@ -23,7 +23,7 @@ from input_watch import InputWatch
 from pc_control import core, focus, msaa
 
 
-async def probe(app, program, inspect_only, target_point=None):
+async def probe(app, program, inspect_only, target_point=None, batch_uncertain=False):
     named, threads = focus.snapshot(program.stem)
     if named:
         raise RuntimeError(f"{app} already runs: {sorted(named)}; existing application was not touched")
@@ -43,9 +43,12 @@ async def probe(app, program, inspect_only, target_point=None):
             settings.parent.mkdir(parents=True)
             settings.write_text(json.dumps({"editor.accessibilitySupport": "on", "window.restoreWindows": "none",
                                              "workbench.startupEditor": "none", "telemetry.telemetryLevel": "off",
-                                             "update.mode": "none", "extensions.autoUpdate": False}), encoding="utf-8")
+                                             "update.mode": "none", "extensions.autoUpdate": False,
+                                             "chat.disableAIFeatures": True}), encoding="utf-8")
             args += ["--new-window", "--disable-extensions", "--user-data-dir", str(base / "profile"),
                      "--extensions-dir", str(base / "extensions"), str(document)]
+            if batch_uncertain:
+                args += ["--disable-features=UiaProvider,CalculateNativeWinOcclusion"]
         elif app == "pycharm":
             properties = base / "pycharm.properties"
             properties.write_text("\n".join(f"idea.{key}.path={base.as_posix()}/{key}"
@@ -90,6 +93,8 @@ async def probe(app, program, inspect_only, target_point=None):
                             if time.monotonic() >= deadline:
                                 break
                             await asyncio.sleep(0.25)
+                        if batch_uncertain:
+                            await asyncio.sleep(2)
                         looked = await call("look", window=str(hwnd))
                         if app == "pycharm" and "Import Settings" in looked and "Skip Import" in looked:
                             print("BOOTSTRAP", await call("click", window=str(hwnd), target="Skip Import"))
@@ -137,6 +142,26 @@ async def probe(app, program, inspect_only, target_point=None):
                             return
                         if app != "r" and document.name not in win32gui.GetWindowText(hwnd):
                             raise AssertionError("the intended disposable document is not the active document; no typing attempted")
+                        if batch_uncertain:
+                            fields = [(key, name) for key, name, kind in candidates if kind == "edit"
+                                      and "PCC-SEED-ROUND2" in name
+                                      and not re.search(r"search|find|buscar|chat|terminal", name, re.I)]
+                            if len(fields) != 1:
+                                raise AssertionError(f"no unique disposable editor for the uncertain-write probe: {fields}")
+                            marker = "PCC-SEED-ROUND2"
+                            result = await call("steps", window=str(hwnd), todo=[
+                                {"do": "type", "target": fields[0][0], "text": marker},
+                                {"do": "key", "name": "enter"},
+                            ])
+                            print("BATCH", result)
+                            assert "typing UNCONFIRMED" in result and "STOPPED" in result
+                            assert "2. key" not in result, "the batch continued after an unconfirmed write"
+                            after = await call("read", window=str(hwnd), target=fields[0][0], length=12000)
+                            assert after.split("\n", 1)[-1].strip() == marker, "the no-effect provider changed the field"
+                            assert document.read_text(encoding="utf-8") == "PCC-SEED-ROUND2\n"
+                            assert not any(event == 3 and window == hwnd for event, window, _ in watch.events)
+                            print("uncertain write live batch verification passed")
+                            return
                         choices = [(key, name) for key, name, kind in candidates if kind in ("edit", "document")
                                    and not re.search(r"search|find|buscar|chat|terminal", name, re.I)]
                         point_target = False
@@ -188,7 +213,14 @@ async def probe(app, program, inspect_only, target_point=None):
                         if point_target:
                             assert "MSAA" in result, "the point route did not use the verified accessible setter"
                         if app != "r":
-                            saved = await call("key", window=str(hwnd), name="ctrl+s")
+                            save_buttons = [(control.Name, control.IsEnabled, control.AcceleratorKey)
+                                            for control, kind, _ in core.walk_visible(hwnd)
+                                            if kind == "ButtonControl" and control.Name in ("Save", "Guardar")]
+                            print("SAVE CONTROLS", save_buttons)
+                            if len(save_buttons) == 1:
+                                saved = await call("click", window=str(hwnd), target=save_buttons[0][0])
+                            else:
+                                saved = await call("key", window=str(hwnd), name="ctrl+s")
                             print("SAVE", saved[:300])
                             deadline = time.monotonic() + 2
                             while marker not in document.read_text(encoding="utf-8") and time.monotonic() < deadline:
@@ -213,7 +245,10 @@ if __name__ == "__main__":
     parser.add_argument("--program", type=Path, required=True)
     parser.add_argument("--inspect", action="store_true")
     parser.add_argument("--point", help="Native image point picked from an inspected disposable document; never selects a backend")
+    parser.add_argument("--batch-uncertain", action="store_true")
     arguments = parser.parse_args()
     if not arguments.program.is_file():
         parser.error("--program must be an existing executable")
-    asyncio.run(probe(arguments.app, arguments.program, arguments.inspect, arguments.point))
+    if arguments.batch_uncertain and arguments.app != "vscode":
+        parser.error("--batch-uncertain requires --app vscode")
+    asyncio.run(probe(arguments.app, arguments.program, arguments.inspect, arguments.point, arguments.batch_uncertain))

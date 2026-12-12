@@ -128,8 +128,12 @@ NOTES = []                                                      # short notes a 
 LOOP_LIMIT = 2                                                  # identical failures before a further identical call is refused unseen
 LOOP_WINDOW_S = 600
 _FAILS = {}                                                     # call signature -> [count, first line of the failure, window fingerprint, time]
+_UNCONFIRMED_WRITES = (
+    "typing UNCONFIRMED", "unconfirmed:", "; unconfirmed)", "did not confirm typing:", "NOT CONFIRMED",
+    "WARNING: the field does NOT contain", "WARNING: the typed text is not in the field",
+)
 _FAIL_MARKS = ("NOT EXECUTED", "NO VISIBLE EFFECT", "NOT CONFIRMED", "did not press", "did not type", "did not open", "did not drag",
-               "did not select", "did not scroll", "STOPPED")
+               "did not select", "did not scroll", "STOPPED") + _UNCONFIRMED_WRITES
 
 
 def _sig(name, k):
@@ -194,9 +198,28 @@ def _loop_record(name, k, text, failed):
     return text
 
 
+def _status_text(text):
+    status, separator, changes = text.partition(" | changes:")
+    verdict_text = " | " + changes.rsplit(" | ", 1)[-1] if separator else ""
+    status = status.split(" | read back: the field now contains the text", 1)[0]
+    return status + verdict_text
+
+
 def _failed(result):
     text = result if isinstance(result, str) else " ".join(x for x in result if isinstance(x, str))
-    return text, any(m in text for m in _FAIL_MARKS)
+    return text, any(m in _status_text(text) for m in _FAIL_MARKS)
+
+
+def _typing_status(result):
+    if not isinstance(result, str) or not any(mark in _status_text(result) for mark in _UNCONFIRMED_WRITES):
+        return result
+    if result.startswith("typing UNCONFIRMED"):
+        return result
+    result = re.sub(r"^(\(typed into the only text field «.*?»\) )?ok\b",
+                    lambda match: (match.group(1) or "") + "unconfirmed", result, count=1)
+    return "typing UNCONFIRMED: " + result
+
+
 SETTLE_S = 0.12                                                 # wait after an action before reading what changed (it was 0.25: the next call also reports what came late)
 _FAST = {"skip": False}                                         # True while a middle step of steps() runs (actions all run on the MAIN thread, one at a time)
 
@@ -226,6 +249,8 @@ def tool(fn):
         NOTES.clear()
         try:
             r = fn(*a, **k)
+            if name == "type":
+                r = _typing_status(r)
             if NOTES and isinstance(r, str):
                 r = " | ".join(NOTES) + " | " + r
             if guarded:
@@ -728,7 +753,7 @@ _LAST_NOTICE = {}                                        # hwnd -> seconds the u
 
 def verdict(result, delta):
     """One sentence saying whether the action did its job, checked against what actually changed in the window."""
-    if "typing UNCONFIRMED" in result:
+    if "typing UNCONFIRMED" in result or result.startswith(("unconfirmed:", "did not confirm typing:")):
         return "UNCONFIRMED: do not retry automatically"
     if result.startswith(("did not press", "did not open", "did not drag", "did not type", "did not select", "did not scroll", "did not save", "at least 2 points are needed", "window minimized", "the element is no longer", "unknown id", "the window changed")):
         return "NOT EXECUTED"
@@ -1677,7 +1702,6 @@ def show(window: str, target: str, label: str = "", seconds: float = 10, confirm
 _STEP_ARGS = {"click": ("target", "right", "double"), "type": ("target", "text", "replace"), "key": ("name", "target"),
               "scroll": ("direction", "target", "amount"), "read": ("target", "start", "length", "find"),
               "look": ("mode", "find", "wait"), "drag": ("points", "shape", "right")}
-_STEP_BAD = ("NOT EXECUTED", "NO VISIBLE EFFECT")
 
 
 @tool
@@ -1707,9 +1731,8 @@ def steps(window: str, todo: list[dict]) -> str:
         except ToolError as e:
             out.append(f"{n}. {verb} failed: {e} | STOPPED")
             break
-        text = r if isinstance(r, str) else " ".join(x for x in r if isinstance(x, str))         # a look() may return text + image
+        text, bad = _failed(r)
         last = n == len(todo)
-        bad = any(b in text for b in _STEP_BAD)
         out.append(f"{n}. {verb}: " + (text if (last or bad or verb in ("read", "look")) else text.split(" | changes:")[0][:160]) + (" | STOPPED" if bad else ""))
         if bad:
             break
