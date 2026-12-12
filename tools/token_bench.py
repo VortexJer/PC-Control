@@ -37,6 +37,7 @@ async def scenario(s):
     lk = await call(s, "look", window=w)
     import re
     ids = {m.group(2): m.group(1) for m in re.finditer(r"\[(\d+):([^\]=]+)", lk)}
+    await call(s, "look", window=w)   # nothing changed: the repeated look is the short answer
     await call(s, "type", window=w, target=ids.get("Color", "1"), text="Blue")
     await call(s, "scroll", window=w, target=ids.get("Long text", "1"), direction="down", amount=2)
     await call(s, "look", window=w, find="City 70")

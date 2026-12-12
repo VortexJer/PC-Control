@@ -107,7 +107,10 @@ accessibility queries.
 `look` chooses by cost: it estimates what the text would cost and what an image of the window would cost (about `ceil(width/28) * ceil(height/28)`
 tokens at the size it would send, which adapts to your monitor) and sends the cheaper one, never empty text and never text that does not
 cover the window. The text estimate was fitted on real windows against a BPE tokenizer (within about 10 %). After an action it sends
-only what changed. In one measured Word window, the UI-tree text cost 713 tokens against 851 for the screenshot; a minimized window is
+only what changed.
+No extra tool is needed to keep answers short: a `look` that repeats the previous one is answered with just the lines that differ (ask
+again for the whole list), and console text comes with colour codes, redrawn progress bars and runs of the same line folded
+(documents are never altered). `PC_CONTROL_SQUEEZE=0` turns it off. In one measured Word window, the UI-tree text cost 713 tokens against 851 for the screenshot; a minimized window is
 read as text only. `read` gives a whole document in one call, and `read(find=...)` or `look(find=...)` only the lines or elements you need.
 
 ## Permission modes
