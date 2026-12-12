@@ -426,6 +426,8 @@ class FocusGuard:
         self.arch = {}                                               # tid -> architecture of its process
         self.lock = threading.RLock()
         self.stop = threading.Event()
+        self.targets = {}                                            # explicitly identified hwnd -> (tid, pid), including broker frames
+        self._scope_probe = None
         self.thread = None
         self.compatible = set()
         self.processes = []
@@ -455,6 +457,10 @@ class FocusGuard:
         self.given_back, self._tried, self.reclaimed = 0, {}, []
 
     USER_SWITCH_S = 0.4                                             # a switch this soon after a click / Alt / Win is the user's
+
+    def _may_restore(self):
+        with _ACTIVE_LOCK:
+            return not self.stop.is_set() and (not _ACTIVE or _ACTIVE[-1] is self)
 
     def watch_user(self):
         u = ctypes.windll.user32
@@ -496,14 +502,37 @@ class FocusGuard:
         as before), where the user had left it."""
         u = ctypes.windll.user32
         try:
+            if u.GetForegroundWindow() == root:
+                return                                              # the user may have selected it since give-back succeeded
             above = self.above0.get(root) if root in self.windows0 else None
             if above is not None and above != root and (above == 0 or u.IsWindow(above)):
                 after = above if above else self.fg0                 # it was the very top: right below the user's window
             else:
                 after = 1                                            # HWND_BOTTOM
-            u.SetWindowPos(root, after, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)   # NOSIZE | NOMOVE | NOACTIVATE
+            if after not in (0, 1) and u.GetWindowLongW(after, -20) & 8:
+                after = 0                                            # HWND_TOP: top of the NON-topmost band, not after a topmost owner
+            flags = 0x0001 | 0x0002 | 0x0010 | 0x0200                 # NOSIZE | NOMOVE | NOACTIVATE | NOOWNERZORDER
+            u.SetWindowPos(root, after, 0, 0, 0, 0, flags)
         except Exception:
             pass
+
+    def _owns_foreground(self, root):
+        """Only our target or its descendants may be reclaimed; timing alone is not evidence of ownership."""
+        import win32process
+        try:
+            tid, pid = win32process.GetWindowThreadProcessId(root)
+            if pid in self.pids or self.targets.get(root) == (tid, pid):
+                return True
+            now = time.monotonic()
+            cached = self._scope_probe
+            if cached and cached[:2] == (root, pid) and now - cached[2] < 0.1:
+                return cached[3]
+            descendants, _ = snapshot("", tuple(self.pids)) if self.pids else (set(), {})
+            mine = pid in descendants
+            self._scope_probe = (root, pid, now, mine)
+            return mine
+        except Exception:
+            return False
 
     def _give_back(self):
         """A window holds the foreground although the user neither clicked nor switched since the guard started:
@@ -511,13 +540,14 @@ class FocusGuard:
         the guard DLL inside THAT process, which now owns the foreground, hand it back to the user's window. Twice per window at most."""
         u = ctypes.windll.user32
         fg = u.GetForegroundWindow()
-        if not fg or not self.fg0:
+        if self.stop.is_set() or not fg or not self.fg0:
             return False
         root = u.GetAncestor(fg, 2) or fg
         if self.user_recent(root) or self._user_switched(fg, root):
             self.fg0 = fg                                           # the user chose this window: from now on it is the one to protect
             try:
-                publish_restore(fg)
+                if self._may_restore():
+                    publish_restore(fg)
             except Exception:
                 pass
             return False
@@ -525,10 +555,10 @@ class FocusGuard:
         # themselves several times while starting, so it is given back each time (bounded)
         # Only the NEWEST guard gives back (two guards attaching to the same thread at once got in each other's way: Settings kept
         # the foreground 2.2 s with two launches in a row); retries are spaced and bounded by TIME, not by a count.
-        with _ACTIVE_LOCK:
-            newest = _ACTIVE[-1] if _ACTIVE else self
-        if newest is not self:
+        if not self._may_restore():
             return False
+        if not self._owns_foreground(root):
+            return False                                            # an unrelated app opening is not ours to move or deactivate
         first, last_try = self._tried.get(root, (0.0, 0.0)) if isinstance(self._tried.get(root), tuple) else (0.0, 0.0)
         now = time.monotonic()
         if fg == self.fg0 or root == self.fg0 or (first and now - first > 5.0) or now - last_try < 0.04:
@@ -580,7 +610,7 @@ class FocusGuard:
         k = ctypes.windll.kernel32
         try:
             fg = u.GetForegroundWindow()
-            if not fg or (u.GetAncestor(fg, 2) or fg) != root or self.user_recent(root):
+            if not fg or (u.GetAncestor(fg, 2) or fg) != root or self.user_recent(root) or not self._may_restore():
                 return False
             # AttachThreadInput fails if the calling thread has no message queue (the watch thread had none: through the server the
             # give-back failed every time, while the event thread, which pumps messages, succeeded). PeekMessage creates the queue.
@@ -588,6 +618,8 @@ class FocusGuard:
             me, theirs = k.GetCurrentThreadId(), u.GetWindowThreadProcessId(fg, None)
             attached = bool(theirs and theirs != me and u.AttachThreadInput(me, theirs, True))
             try:
+                if u.GetForegroundWindow() != fg or self.user_recent(root) or not self._may_restore():
+                    return False
                 u.SetForegroundWindow(self.fg0)
             finally:
                 if attached:
@@ -645,9 +677,11 @@ class FocusGuard:
 
     def start(self):
         with _ACTIVE_LOCK:
+            if self.stop.is_set():
+                raise RuntimeError("cannot restart a closed focus guard")
+            if self in _ACTIVE:
+                return self
             _ACTIVE.append(self)
-        if self.stop.is_set():
-            raise RuntimeError("cannot restart a closed focus guard")
         try:
             self.refresh()
         except Exception:
@@ -746,12 +780,17 @@ class FocusGuard:
         window is gone or hidden, not while they hold a mouse button (they may be choosing a window themselves)."""
         u = ctypes.windll.user32
         try:
+            if not self._may_restore():
+                return False
             if u.GetForegroundWindow() or not self.fg0 or not u.IsWindow(self.fg0) or not u.IsWindowVisible(self.fg0):
                 return False
-            if any(u.GetAsyncKeyState(vk) & 0x8000 for vk in (0x01, 0x02, 0x04)):
+            switching = (0x01, 0x02, 0x04, 0x05, 0x06, 0x12, 0x5B, 0x5C)
+            if self.user_recent() or any(u.GetAsyncKeyState(vk) & 0x8000 for vk in switching):
                 return False
             time.sleep(0.015)                                        # a real switch in progress fills the foreground by itself
-            if u.GetForegroundWindow():
+            if (u.GetForegroundWindow() or not self._may_restore() or self.user_recent()
+                    or not u.IsWindow(self.fg0) or not u.IsWindowVisible(self.fg0)
+                    or any(u.GetAsyncKeyState(vk) & 0x8000 for vk in switching)):
                 return False
             if u.SetForegroundWindow(self.fg0):
                 self.handed_back += 1
@@ -772,11 +811,16 @@ class FocusGuard:
         return bool(tick and ((tick - self.started_tick) & 0xFFFFFFFF) < 0x80000000)
 
     def close(self):
-        with _ACTIVE_LOCK:
-            if self in _ACTIVE:
-                _ACTIVE.remove(self)
+        if self.stop.is_set():
+            return
         self.hand_back()
         self.stop.set()
+        with _ACTIVE_LOCK:
+            newest = bool(_ACTIVE and _ACTIVE[-1] is self)
+            if self in _ACTIVE:
+                _ACTIVE.remove(self)
+            if newest and _ACTIVE and self.fg0:
+                _ACTIVE[-1].fg0 = self.fg0                            # resume the older guard with the latest user's window, not its stale one
         for th in (self.thread, getattr(self, "hook_thread", None), getattr(self, "event_thread", None)):
             if th is not None and th is not threading.current_thread():
                 th.join(2)
@@ -801,6 +845,7 @@ class FocusGuard:
         import win32gui
         import win32process
         tid, pid = win32process.GetWindowThreadProcessId(hwnd)
+        self.targets[hwnd] = (tid, pid)                               # identification is useful even if a Store frame rejects the DLL
         arch = process_arch(pid)
         if arch not in ("native", "x86") or not self.attach(tid, arch):
             raise RuntimeError("cannot install this window's focus guard; action not executed")
