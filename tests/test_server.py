@@ -7,6 +7,7 @@ import asyncio, json, os, re, shutil, subprocess, sys, tempfile, time
 sys.stdout.reconfigure(encoding="utf-8")
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE)
 sys.path.insert(0, ROOT)
+os.environ["PC_CONTROL_LANG"] = "en"                      # the questions are checked in English; the servers it starts inherit this
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 

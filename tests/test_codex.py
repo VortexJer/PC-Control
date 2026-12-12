@@ -17,7 +17,8 @@ class CodexTests(unittest.TestCase):
         root = Path(self.tmp.name)
         self.env = patch.dict(os.environ, {"CODEX_HOME": str(root / "codex"),
             "PC_CONTROL_CODEX_SKILLS_HOME": str(root / "skills"),
-            "PC_CONTROL_CLAUDE_HOME": str(root / "claude"), "PC_CONTROL_HOME": str(root / "data")})
+            "PC_CONTROL_CLAUDE_HOME": str(root / "claude"), "PC_CONTROL_HOME": str(root / "data"),
+            "PC_CONTROL_LANG": "en"})
         self.env.start()
         self.calls = []
 

@@ -12,6 +12,7 @@ ch, ph = os.path.join(tmp, "claude"), os.path.join(tmp, "home")
 os.environ["PC_CONTROL_CLAUDE_HOME"], os.environ["PC_CONTROL_HOME"] = ch, ph
 os.environ["CODEX_HOME"] = os.path.join(tmp, "codex")
 os.environ["PC_CONTROL_CODEX_SKILLS_HOME"] = os.path.join(tmp, "codex-skills")
+os.environ["PC_CONTROL_LANG"] = "en"
 from pc_control import cli
 
 c = {}

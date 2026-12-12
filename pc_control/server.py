@@ -86,6 +86,31 @@ class _Permission(BaseModel):
 ANSWERED_BY_CLIENT_S = 0.5            # an answer faster than this was given by the client, not read and answered by a person
 
 
+def _shown_question(e, tool_name, args):
+    """The permission question as the PERSON reads it, in the language of their Windows (what the model reads stays in English)."""
+    from . import hook, ui_text
+    if ui_text.lang() == "en":
+        return e.question
+    try:
+        T = ui_text.T
+        if tool_name == "open_app":
+            what = T("program", proc=str(args.get("command", "?"))[:60])
+            action = T("open", what=what)
+        else:
+            w = str(args.get("window", "?"))
+            title = win32gui.GetWindowText(int(w)) if w.isdigit() and win32gui.IsWindow(int(w)) else w
+            what = T("window", title=title[:60], proc="")
+            action = hook._action(tool_name, args, what, limit=60)
+        if e.key:                                           # a window (protected, or every window in ask mode)
+            cat = e.key.split("|", 1)[0]
+            said = T("wants", action=action) if cat == policy.ASK_ALL else T("wants_protected", action=action, cat=ui_text.category(cat))
+        else:                                               # a delicate action
+            said = T("sensitive", what_action=T("taskbar_press") if e.detail == "taskbar" else (e.detail or tool_name), what=what)
+        return f"{said} {T('allow')}"
+    except Exception:
+        return e.question                                   # asking in English is better than not asking
+
+
 async def _ask_user(ctx, e, tool_name, args):
     """Ask the USER for permission, never the model. First through the MCP protocol (elicitation). If the client does not support it (Claude Code),
     it relies on the PC-Control hook: Claude Code shows its permission dialog to the user (see hook.py and perm.py)."""
@@ -93,7 +118,7 @@ async def _ask_user(ctx, e, tool_name, args):
         return True
     t0 = time.monotonic()
     try:
-        r = await ctx.elicit(e.question, _Permission)
+        r = await ctx.elicit(_shown_question(e, tool_name, args), _Permission)
     except Exception:
         if envvars.get("CLIENT") == "codex":
             raise ToolError(f"{e.question} Not executed: Codex could not display the MCP permission request. "

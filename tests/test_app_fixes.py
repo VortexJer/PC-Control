@@ -45,6 +45,15 @@ class AppFixes(unittest.TestCase):
         self.assertFalse(core._greyed_out(mock.Mock(IsEnabled=True)))
         self.assertFalse(core._greyed_out(object()))
 
+    def test_permission_questions_follow_the_windows_language(self):
+        e = server.policy.NeedsPermission("Claude wants to use a PROTECTED window (mail: 'x'). Do you allow it?", key="mail|x|0")
+        args = {"window": "Bandeja", "target": "3"}
+        with mock.patch.dict(os.environ, {"PC_CONTROL_LANG": "es"}):
+            got = server._shown_question(e, "click", args)
+            self.assertIn("Claude quiere", got); self.assertIn("correo", got); self.assertIn("¿Lo permites?", got)
+        with mock.patch.dict(os.environ, {"PC_CONTROL_LANG": "en"}):
+            self.assertEqual(server._shown_question(e, "click", args), e.question)
+
     def test_hint_only_when_nothing_happened(self):
         self.assertIn("double=true", actions._open_hint(' | read back: WARNING: it shows something else ("")'))
         self.assertNotIn("double=true", actions._open_hint(" | read back: the control now shows it"))

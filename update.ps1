@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   Updates PC-Control from ANY earlier version (including the old "pcsight", which had no update command) and reinstalls it with
   the same settings.
@@ -10,7 +10,30 @@
 param([switch]$StopServers)
 $ErrorActionPreference = 'Stop'
 $zip = 'https://github.com/VortexJer/PC-Control/archive/refs/heads/main.zip'
-if (-not (Get-Command python -ErrorAction SilentlyContinue)) { throw 'Python was not found in PATH.' }
+function Get-PcControlLanguage {
+    $forced = if ($env:PC_CONTROL_LANG) { $env:PC_CONTROL_LANG } else { $env:PCSIGHT_LANG }
+    $forced = "$forced".Trim().ToLowerInvariant()
+    if ($forced.Length -gt 2) { $forced = $forced.Substring(0, 2) }
+    if ($forced -in @('en', 'es')) { return $forced }
+    try {
+        if (-not ('PcControl.Language' -as [type])) {
+            Add-Type -Namespace PcControl -Name Language -MemberDefinition @'
+[System.Runtime.InteropServices.DllImport("kernel32.dll")]
+public static extern ushort GetUserDefaultUILanguage();
+'@
+        }
+        if (([PcControl.Language]::GetUserDefaultUILanguage() -band 0x3FF) -eq 0x0A) { return 'es' }
+    } catch { }
+    return 'en'
+}
+$pcLanguage = Get-PcControlLanguage
+function Get-PcControlText([string]$en, [string]$es) {
+    if ($pcLanguage -eq 'es') { return $es }
+    return $en
+}
+if (-not (Get-Command python -ErrorAction SilentlyContinue)) {
+    throw (Get-PcControlText 'Python was not found in PATH.' 'No se encontró Python en PATH.')
+}
 
 # Before 0.6 the package was called "pc-control"; it is now "claude-pc-control" and both install the same files (pc_control/), so the old
 # one has to go BEFORE the new one is installed (removing it afterwards would delete the new code).
@@ -23,9 +46,13 @@ function Get-Python([string]$code) {
 function Remove-LegacyPackage {
     $r = Get-Python "import importlib.metadata as m, sys; sys.exit(0 if 'pc-control' in {(d.metadata['Name'] or '').lower().replace('_', '-') for d in m.distributions()} else 1)"
     if ($r.ok) {
-        Write-Host "Removing the old 'pc-control' package (now 'claude-pc-control')..."
+        Write-Host (Get-PcControlText "Removing the old 'pc-control' package (now 'claude-pc-control')..." `
+            "Eliminando el paquete antiguo 'pc-control' (ahora 'claude-pc-control')...")
         & python -m pip uninstall -y pc-control
-        if ($LASTEXITCODE -ne 0) { throw "Could not uninstall the old 'pc-control' package." }
+        if ($LASTEXITCODE -ne 0) {
+            throw (Get-PcControlText "Could not uninstall the old 'pc-control' package." `
+                "No se pudo desinstalar el paquete antiguo 'pc-control'.")
+        }
     }
 }
 
@@ -38,25 +65,33 @@ $servers = @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -a
 if ($servers.Count) {
     $ids = ($servers | ForEach-Object { $_.ProcessId }) -join ', '
     if (-not $StopServers) {
-        throw "PC-Control's server is running (processes ${ids}; each open Claude Code session that uses it has one) and Windows will not let it be replaced meanwhile. Close those sessions and run this again, or run it with -StopServers (their PC-Control tools stop until you open a new session)."
+        throw (Get-PcControlText `
+            "PC-Control's server is running (processes ${ids}; each open Claude Code session that uses it has one) and Windows will not let it be replaced meanwhile. Close those sessions and run this again, or run it with -StopServers (their PC-Control tools stop until you open a new session)." `
+            "El servidor de PC-Control está en ejecución (procesos ${ids}) y Windows no puede sustituirlo. Cierra esas sesiones y vuelve a intentarlo, o usa -StopServers (sus herramientas se detendrán hasta abrir una sesión nueva).")
     }
     $servers | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-    Write-Host "Stopped the running PC-Control server processes: $ids"
+    Write-Host (Get-PcControlText "Stopped the running PC-Control server processes: $ids" `
+        "Procesos del servidor de PC-Control detenidos: $ids")
 }
 # where the installed code lives (empty if PC-Control is not installed, e.g. only the old "pcsight" is)
 $probe = Get-Python "import os, pc_control; print(os.path.dirname(os.path.dirname(os.path.abspath(pc_control.__file__))))"
 $src = $probe.out
 if ($probe.ok -and $src -and (Test-Path (Join-Path $src '.git')) -and (Test-Path (Join-Path $src 'pyproject.toml'))) {
     & git -C $src pull --ff-only
-    if ($LASTEXITCODE -ne 0) { throw "git pull failed in $src" }
+    if ($LASTEXITCODE -ne 0) {
+        throw (Get-PcControlText "git pull failed in $src" "git pull falló en $src")
+    }
     Remove-LegacyPackage
     & python -m pip install -q -e $src
 } else {
     Remove-LegacyPackage
     & python -m pip install -q --upgrade $zip
 }
-if ($LASTEXITCODE -ne 0) { throw 'pip install failed.' }
+if ($LASTEXITCODE -ne 0) { throw (Get-PcControlText 'pip install failed.' 'La instalación con pip falló.') }
 
 & python -m pc_control.cli reinstall
-if ($LASTEXITCODE -ne 0) { throw 'pc-control reinstall failed.' }
-Write-Host "`nPC-Control is up to date. Open a NEW Claude Code session to load it." -ForegroundColor Green
+if ($LASTEXITCODE -ne 0) {
+    throw (Get-PcControlText 'pc-control reinstall failed.' 'La reinstalación de pc-control falló.')
+}
+Write-Host (Get-PcControlText "`nPC-Control is up to date. Open a NEW Claude Code session to load it." `
+    "`nPC-Control está actualizado. Abre una sesión NUEVA de Claude Code para cargarlo.") -ForegroundColor Green

@@ -15,6 +15,28 @@ managed block to ~/.claude/CLAUDE.md and registers the permission hooks.
 """
 import argparse, json, os, shutil, subprocess, sys
 from . import envvars
+from .ui_text import lang
+
+
+def _t(en, es, **fields):
+    text = es if lang() == "es" else en
+    return text.format(**fields) if fields else text
+
+
+class _Parser(argparse.ArgumentParser):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._positionals.title = _t("positional arguments", "argumentos")
+        self._optionals.title = _t("options", "opciones")
+        for action in self._actions:
+            if isinstance(action, argparse._HelpAction):
+                action.help = _t("show this help message and exit", "muestra esta ayuda y termina")
+
+    def format_help(self):
+        return super().format_help().replace("usage: ", _t("usage: ", "uso: "), 1)
+
+    def format_usage(self):
+        return super().format_usage().replace("usage: ", _t("usage: ", "uso: "), 1)
 
 MARKER = "<!-- installed-by: pc-control -->"
 SERVER_NAME = "PC-Control"                    # the name Claude Code shows: mcp__PC-Control__look
@@ -244,11 +266,13 @@ def migrate(runner=None):
         for scope in ("user", "project", "local"):
             code, _ = runner(["mcp", "remove", name, "-s", scope])
             if code == 0:
-                log.append(f"old server '{name}' ({scope}) removed")
+                log.append(_t("old server '{name}' ({scope}) removed",
+                              "servidor antiguo '{name}' ({scope}) eliminado", name=name, scope=scope))
     for d in LEGACY_SKILLS:
         md = os.path.join(pth["skills_dir"], d, "SKILL.md")
         if os.path.exists(md) and any(m in open(md, encoding="utf-8", errors="ignore").read() for m in LEGACY_MARKERS):
-            shutil.rmtree(os.path.dirname(md), ignore_errors=True); log.append(f"old skill '{d}' removed")
+            shutil.rmtree(os.path.dirname(md), ignore_errors=True)
+            log.append(_t("old skill '{name}' removed", "instrucciones antiguas '{name}' eliminadas", name=d))
     if os.path.exists(pth["claude_md"]):
         text = open(pth["claude_md"], encoding="utf-8").read(); new = text
         for a, b in LEGACY_MD:
@@ -256,12 +280,14 @@ def migrate(runner=None):
                 i = new.index(a); j = new.index(b, i) + len(b)
                 new = (new[:i].rstrip("\n") + "\n\n" + new[j:].lstrip("\n")).strip("\n") + "\n"
         if new != text:
-            open(pth["claude_md"], "w", encoding="utf-8").write(new); log.append("old CLAUDE.md block removed")
+            open(pth["claude_md"], "w", encoding="utf-8").write(new)
+            log.append(_t("old CLAUDE.md block removed", "bloque antiguo de CLAUDE.md eliminado"))
     s = _load(pth["settings"], {}); changed = False
     for ev, lst in list(s.get("hooks", {}).items()):
         keep = [e for e in lst if not any("pcsight" in h.get("command", "") for h in e.get("hooks", []))]
         if len(keep) != len(lst):
-            changed = True; log.append(f"old '{ev}' hook removed")
+            changed = True
+            log.append(_t("old '{event}' hook removed", "control antiguo '{event}' eliminado", event=ev))
             if keep:
                 s["hooks"][ev] = keep
             else:
@@ -274,7 +300,9 @@ def migrate(runner=None):
         keep = [r for r in rules if not (isinstance(r, str) and (r.startswith(LEGACY_TOOL_PREFIXES)
                                                                  or (kind == "ask" and r.startswith(f"mcp__{SERVER_NAME}__"))))]
         if len(keep) != len(rules):
-            changed = True; log.append(f"old '{kind}' permission rules removed")
+            changed = True
+            log.append(_t("old '{kind}' permission rules removed",
+                          "reglas antiguas de permisos '{kind}' eliminadas", kind=kind))
             if keep:
                 perms[kind] = keep
             else:
@@ -288,12 +316,13 @@ def migrate(runner=None):
     for rec in LEGACY_RECORDS:
         f = os.path.join(claude_home(), rec)
         if os.path.exists(f):
-            os.remove(f); log.append(f"old record {rec} removed")
+            os.remove(f)
+            log.append(_t("old record {record} removed", "registro antiguo {record} eliminado", record=rec))
     try:
         import importlib.metadata as md
         md.distribution("pcsight")
         subprocess.run([sys.executable, "-m", "pip", "uninstall", "-y", "pcsight"], capture_output=True)
-        log.append("old 'pcsight' package uninstalled")
+        log.append(_t("old 'pcsight' package uninstalled", "paquete antiguo 'pcsight' desinstalado"))
     except Exception:
         pass
     return log
@@ -325,13 +354,18 @@ def drop_legacy_dist():
             continue
         p = subprocess.run([sys.executable, "-m", "pip", "uninstall", "-y", name], capture_output=True, text=True)
         if p.returncode != 0:
-            raise RuntimeError(f"could not uninstall the old '{name}' package: {(p.stdout + p.stderr).strip()[-300:]}")
-        log.append(f"old package '{name}' uninstalled (now '{DIST}')")
+            raise RuntimeError(_t("could not uninstall the old '{name}' package: {detail}",
+                                  "no se pudo desinstalar el paquete antiguo '{name}': {detail}",
+                                  name=name, detail=(p.stdout + p.stderr).strip()[-300:]))
+        log.append(_t("old package '{name}' uninstalled (now '{dist}')",
+                      "paquete antiguo '{name}' desinstalado (ahora '{dist}')", name=name, dist=DIST))
         try:                                                              # a checkout keeps the old build metadata (`pc_control.egg-info`): pip
             left = md.distribution(name)                                  # does not own it, but Python still reports the old name from it
             path = str(getattr(left, "_path", ""))
             if path.endswith(".egg-info") and os.path.exists(os.path.join(os.path.dirname(path), "pyproject.toml")):
-                shutil.rmtree(path, ignore_errors=True); log.append(f"stale build metadata removed ({path})")
+                shutil.rmtree(path, ignore_errors=True)
+                log.append(_t("stale build metadata removed ({path})",
+                              "metadatos antiguos de compilación eliminados ({path})", path=path))
         except md.PackageNotFoundError:
             pass
     return log
@@ -346,8 +380,10 @@ def _heal_legacy_dist():
         target = ["-e", src] if src else [REPO_ZIP]
         q = subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--force-reinstall", "--no-deps"] + target, capture_output=True, text=True)
         if q.returncode != 0:
-                raise RuntimeError(f"could not put '{DIST}' back after removing the old package: {(q.stdout + q.stderr).strip()[-300:]}")
-        log.append(f"'{DIST}' reinstalled")
+            raise RuntimeError(_t("could not put '{dist}' back after removing the old package: {detail}",
+                                  "no se pudo reinstalar '{dist}' tras quitar el paquete antiguo: {detail}",
+                                  dist=DIST, detail=(q.stdout + q.stderr).strip()[-300:]))
+        log.append(_t("'{dist}' reinstalled", "'{dist}' reinstalado", dist=DIST))
     return log
 
 
@@ -428,15 +464,22 @@ def update(stop_servers=False):
     pids = _running_servers()
     if pids:                                                          # sessions of a version before 0.8.4.6 run pip's own launcher, which
         _stop_servers(pids)                                           # Windows will not let pip replace: stopped (they reconnect when used)
-        log.append(f"stopped {len(pids)} PC-Control server(s) of open sessions that ran the old launcher (process {", ".join(map(str, pids))}); "
-                   f"their tools reconnect on next use. From this version on, open sessions never block an update.")
+        log.append(_t("stopped {count} PC-Control server(s) of open sessions that ran the old launcher "
+                      "(process {pids}); their tools reconnect on next use. "
+                      "From this version on, open sessions never block an update.",
+                      "detenidos {count} servidores de PC-Control de sesiones abiertas con el lanzador antiguo "
+                      "(procesos {pids}); sus herramientas se reconectan al volver a usarlas. "
+                      "Desde esta versión, las sesiones abiertas ya no bloquean las actualizaciones.",
+                      count=len(pids), pids=", ".join(map(str, pids))))
     before = _code_version()
     _, src = _installed()
     if src and os.path.isdir(os.path.join(src, ".git")):              # installed from a checkout (pip install -e): pull it
         p = subprocess.run(["git", "-C", src, "pull", "--ff-only"], capture_output=True, text=True)
         if p.returncode != 0:
-            raise RuntimeError(f"git pull failed in {src}: {(p.stdout + p.stderr).strip()[:300]}")
-        log.append(f"source updated ({src}): {(p.stdout.strip().splitlines() or ['ok'])[-1]}")
+            raise RuntimeError(_t("git pull failed in {path}: {detail}", "git pull falló en {path}: {detail}",
+                                  path=src, detail=(p.stdout + p.stderr).strip()[:300]))
+        log.append(_t("source updated ({path}): {detail}", "código actualizado ({path}): {detail}",
+                      path=src, detail=(p.stdout.strip().splitlines() or ['ok'])[-1]))
         log += drop_legacy_dist()
         q = subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-e", src], capture_output=True, text=True)
     else:                                                             # a normal install: the latest RELEASE from PyPI; GitHub if PyPI fails
@@ -444,18 +487,23 @@ def update(stop_servers=False):
         q = subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--upgrade", "--no-cache-dir", DIST],
                            capture_output=True, text=True)
         if q.returncode == 0:
-            log.append("latest release installed from PyPI")
+            log.append(_t("latest release installed from PyPI", "última versión instalada desde PyPI"))
         else:
             q = subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--upgrade", REPO_ZIP], capture_output=True, text=True)
-            log.append("PyPI unavailable: latest code installed from GitHub")
+            log.append(_t("PyPI unavailable: latest code installed from GitHub",
+                          "PyPI no disponible: código más reciente instalado desde GitHub"))
     if q.returncode != 0:
-        raise RuntimeError(f"pip failed: {(q.stdout + q.stderr).strip()[-300:]}")
+        raise RuntimeError(_t("pip failed: {detail}", "pip falló: {detail}",
+                              detail=(q.stdout + q.stderr).strip()[-300:]))
     r = subprocess.run([sys.executable, "-m", "pc_control.cli", "reinstall"], capture_output=True, text=True,
                        encoding="utf-8", errors="replace")                          # the NEW code installs itself
     if r.returncode != 0:
-        raise RuntimeError(f"reinstall failed: {(r.stdout + r.stderr).strip()[-300:]}")
+        raise RuntimeError(_t("reinstall failed: {detail}", "la reinstalación falló: {detail}",
+                              detail=(r.stdout + r.stderr).strip()[-300:]))
     log += r.stdout.strip().splitlines()
-    log.append(f"PC-Control {before} -> {_code_version()}. Open a NEW Claude Code session to load it.")
+    log.append(_t("PC-Control {before} -> {after}. Open a NEW Claude Code session to load it.",
+                  "PC-Control {before} -> {after}. Abre una sesión NUEVA de Claude Code para cargarlo.",
+                  before=before, after=_code_version()))
     return log
 
 
@@ -486,7 +534,8 @@ def run_claude(args):
     """Run `claude <args>`; returns (code, output)."""
     exe = shutil.which("claude")
     if not exe:
-        return 127, "the 'claude' command was not found in PATH (install Claude Code first)"
+        return 127, _t("the 'claude' command was not found in PATH (install Claude Code first)",
+                       "no se encontró el comando 'claude' en PATH (instala Claude Code primero)")
     p = subprocess.run([exe] + args, capture_output=True, text=True, encoding="utf-8", errors="replace")
     return p.returncode, (p.stdout + p.stderr).strip()
 
@@ -575,37 +624,41 @@ def server_command(python=None):
 def install(mode="follow", scope="user", allow_reads=False, runner=run_claude, python=None):
     """Register PC-Control in Claude Code and leave its skill. Returns a list of lines to show."""
     if mode not in ("follow", "auto", "ask", "strict", "bypass"):
-        raise ValueError(f"unknown mode: {mode}")
+        raise ValueError(_t("unknown mode: {mode}", "modo desconocido: {mode}", mode=mode))
     py = python or sys.executable
     pth = _paths(); log = migrate(runner)                                 # whatever an earlier version left behind goes first
     record = _load(pth["record"], {})
     runner(["mcp", "remove", SERVER_NAME, "-s", scope])                    # idempotent: if it was there, it is redone
     code, out = runner(["mcp", "add", SERVER_NAME, "-s", scope, "-e", f"PC_CONTROL_MODE={mode}", "-e", "PYTHONUTF8=1", "--"] + server_command(python))
     if code != 0:
-        raise RuntimeError(f"claude mcp add failed: {out}")
-    log.append(f"MCP server registered ({scope}, mode {mode})")
+        raise RuntimeError(_t("claude mcp add failed: {detail}", "claude mcp add falló: {detail}", detail=out))
+    log.append(_t("MCP server registered ({scope}, mode {mode})",
+                  "servidor MCP registrado ({scope}, modo {mode})", scope=scope, mode=mode))
 
     skill_md = os.path.join(pth["skill"], "SKILL.md")
     if os.path.exists(skill_md) and not _ours(open(skill_md, encoding="utf-8").read()):
-        log.append(f"a '{SKILL_DIR}' skill that is not ours already exists: left untouched")
+        log.append(_t("a '{skill}' skill that is not ours already exists: left untouched",
+                      "ya existen instrucciones '{skill}' que no son nuestras: no se modifican", skill=SKILL_DIR))
         wrote_skill = False
     else:
         os.makedirs(pth["skill"], exist_ok=True)
         open(skill_md, "w", encoding="utf-8").write(SKILL)
-        log.append(f"skill written to {skill_md}")
+        log.append(_t("skill written to {path}", "instrucciones guardadas en {path}", path=skill_md))
         wrote_skill = True
 
     had_md = os.path.exists(pth["claude_md"])
     _md_add(pth["claude_md"])
     md_created = record.get("claude_md_created", False) or not had_md        # if install created the file, uninstall may delete it
-    log.append(f"instructions block added to {pth['claude_md']}")
+    log.append(_t("instructions block added to {path}", "bloque de instrucciones añadido a {path}",
+                  path=pth['claude_md']))
 
     bak = pth["settings"] + ".pc-control-bak"
     made_backup = record.get("settings_backup", False)
     if not os.path.exists(bak) and os.path.exists(pth["settings"]):
         shutil.copy(pth["settings"], bak); made_backup = True
     _hook_add(pth["settings"], py)
-    log.append("permission hooks registered: Claude Code will ask the user before PC-Control uses a protected window")
+    log.append(_t("permission hooks registered: Claude Code will ask the user before PC-Control uses a protected window",
+                  "controles de permisos registrados: Claude Code preguntará antes de usar una ventana protegida"))
     added = set(record.get("allow_added", []))
     if allow_reads:
         s = _load(pth["settings"], {})
@@ -614,10 +667,12 @@ def install(mode="follow", scope="user", allow_reads=False, runner=run_claude, p
             if tool not in allow:
                 allow.append(tool); added.add(tool)
         _save(pth["settings"], s)
-        log.append("reads (windows, look) allowed without asking")
+        log.append(_t("reads (windows, look) allowed without asking", "lecturas (windows, look) permitidas sin preguntar"))
     _save(pth["record"], {"scope": scope, "mode": mode, "skill": wrote_skill or record.get("skill", False), "allow_added": sorted(added),
                           "claude_md_created": bool(md_created), "settings_backup": bool(made_backup)})
-    log.append(f"done: open a new Claude Code session; the tools appear as {SERVER_NAME} (mcp__{SERVER_NAME}__*)")
+    log.append(_t("done: open a new Claude Code session; the tools appear as {server} (mcp__{server}__*)",
+                  "listo: abre una sesión nueva de Claude Code; las herramientas aparecen como {server} "
+                  "(mcp__{server}__*)", server=SERVER_NAME))
     return log
 
 
@@ -627,18 +682,21 @@ def uninstall(keep_data=False, scope="user", runner=run_claude):
     record = _load(pth["record"], {})
     scope = record.get("scope", scope)
     code, out = runner(["mcp", "remove", SERVER_NAME, "-s", scope])
-    log.append("MCP server removed" if code == 0 else f"MCP server: nothing to remove ({out[:60]})")
+    log.append(_t("MCP server removed", "servidor MCP eliminado") if code == 0 else
+               _t("MCP server: nothing to remove ({detail})", "servidor MCP: nada que eliminar ({detail})", detail=out[:60]))
 
     skill_md = os.path.join(pth["skills_dir"], SKILL_DIR, "SKILL.md")
     if os.path.exists(skill_md):
         if _ours(open(skill_md, encoding="utf-8").read()):
-            shutil.rmtree(os.path.dirname(skill_md), ignore_errors=True); log.append(f"skill '{SKILL_DIR}' removed")
+            shutil.rmtree(os.path.dirname(skill_md), ignore_errors=True)
+            log.append(_t("skill '{skill}' removed", "instrucciones '{skill}' eliminadas", skill=SKILL_DIR))
         else:
-            log.append(f"skill '{SKILL_DIR}' is not ours: left untouched")
+            log.append(_t("skill '{skill}' is not ours: left untouched",
+                          "las instrucciones '{skill}' no son nuestras: no se modifican", skill=SKILL_DIR))
     if _md_remove(pth["claude_md"], record.get("claude_md_created", False)):
-        log.append("instructions block removed from CLAUDE.md")
+        log.append(_t("instructions block removed from CLAUDE.md", "bloque de instrucciones eliminado de CLAUDE.md"))
     if os.path.exists(pth["settings"]) and _hook_remove(pth["settings"]):
-        log.append("permission hooks removed")
+        log.append(_t("permission hooks removed", "controles de permisos eliminados"))
     added = record.get("allow_added", [])
     if added and os.path.exists(pth["settings"]):
         s = _load(pth["settings"], {})
@@ -648,19 +706,23 @@ def uninstall(keep_data=False, scope="user", runner=run_claude):
             s["permissions"].pop("allow")
         if not s["permissions"]:
             s.pop("permissions")
-        _save(pth["settings"], s); log.append("read permissions removed")
+        _save(pth["settings"], s)
+        log.append(_t("read permissions removed", "permisos de lectura eliminados"))
     bak = pth["settings"] + ".pc-control-bak"
     if record.get("settings_backup") and os.path.exists(bak):
-        os.remove(bak); log.append("settings backup removed")
+        os.remove(bak)
+        log.append(_t("settings backup removed", "copia de seguridad de configuración eliminada"))
     if os.path.exists(pth["record"]):
         os.remove(pth["record"])
     from . import codex
     shared = os.path.exists(codex.paths()["record"])
     if shared:
-        log.append("shared runtime data kept: Codex is still installed")
+        log.append(_t("shared runtime data kept: Codex is still installed",
+                      "datos compartidos conservados: Codex sigue instalado"))
     if not shared:
         log += remove_runtime(keep_data)
-    log.append(f"done. To remove the package itself: pip uninstall {DIST}")
+    log.append(_t("done. To remove the package itself: pip uninstall {dist}",
+                  "listo. Para quitar también el paquete: pip uninstall {dist}", dist=DIST))
     return log
 
 
@@ -672,9 +734,14 @@ def remove_runtime(keep_data=False):
     for d, what in ((os.path.join(data_home(), "bin"), "launcher copies"), (os.path.join(data_home(), "native"), "native guard cache")):
         if os.path.isdir(d):
             shutil.rmtree(d, ignore_errors=True)
-            log.append(f"{what} removed" if not os.path.isdir(d) else f"{what}: some files are in use by an open session ({d})")
+            label = {"launcher copies": "copias del lanzador", "native guard cache": "caché de protección nativa"}
+            shown = label[what] if lang() == "es" else what
+            log.append(_t("{what} removed", "{what}: eliminado", what=shown) if not os.path.isdir(d) else
+                       _t("{what}: some files are in use by an open session ({path})",
+                          "{what}: una sesión abierta está usando algunos archivos ({path})", what=shown, path=d))
     if not keep_data and os.path.isdir(data_home()):
-        shutil.rmtree(data_home(), ignore_errors=True); log.append(f"data folder {data_home()} removed")
+        shutil.rmtree(data_home(), ignore_errors=True)
+        log.append(_t("data folder {path} removed", "carpeta de datos {path} eliminada", path=data_home()))
     return log
 
 
@@ -704,40 +771,62 @@ def java_command(action, path=None):
     out = []
     if action == "enable":
         f = java.enable(path)
-        out += [f"Java Access Bridge ON for your user ({f}).", "Restart your Java apps (Oracle Forms, SQL Developer...) so they load it."]
+        out += [_t("Java Access Bridge ON for your user ({path}).",
+                   "Java Access Bridge ACTIVADO para tu usuario ({path}).", path=f),
+                _t("Restart your Java apps (Oracle Forms, SQL Developer...) so they load it.",
+                   "Reinicia tus aplicaciones Java (Oracle Forms, SQL Developer...) para que lo carguen.")]
     elif action == "disable":
         f = java.disable(path)
-        out.append(f"Java Access Bridge OFF ({f})." if f else "It was not on.")
+        out.append(_t("Java Access Bridge OFF ({path}).", "Java Access Bridge DESACTIVADO ({path}).", path=f)
+                   if f else _t("It was not on.", "No estaba activado."))
     state = java.props_state(path)
     dlls = java.find_dlls()
-    out += [f"bridge for your Java apps: {state} ({path or java.PROPS})",
-            f"client DLL: {dlls[0] if dlls else 'none found (it comes with every Java 8+ runtime; install one, or it is taken from the app own Java)'}"]
+    out += [_t("bridge for your Java apps: {state} ({path})", "puente para tus aplicaciones Java: {state} ({path})",
+               state=state, path=path or java.PROPS),
+            _t("client DLL: {dll}", "DLL del cliente: {dll}", dll=dlls[0] if dlls else
+               _t("none found (it comes with every Java 8+ runtime; install one, or it is taken from the app own Java)",
+                  "no encontrada (incluida con Java 8+; instala Java o se usará la de la propia aplicación)"))]
     return out
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="pc-control", description="PC-Control: let an AI see and operate Windows apps. Install, uninstall and control.")
+    ap = _Parser(prog="pc-control", description=_t(
+        "PC-Control: let an AI see and operate Windows apps. Install, uninstall and control.",
+        "PC-Control: una IA puede ver y manejar aplicaciones de Windows. Instala, desinstala y controla."))
     sub = ap.add_subparsers(dest="cmd", required=True)
-    i = sub.add_parser("install", help="register in Claude Code or Codex and leave the skill")
+    i = sub.add_parser("install", help=_t("register in Claude Code or Codex and leave the skill",
+                                        "registrar en Claude Code o Codex e instalar las instrucciones"))
     i.add_argument("--mode", choices=["follow", "auto", "ask", "strict", "bypass"], default="follow")
     i.add_argument("--scope", choices=["user", "project", "local"], default="user")
-    i.add_argument("--allow-reads", action="store_true", help="allow windows and look without asking")
-    u = sub.add_parser("uninstall", help="remove everything install added (and the data folder)")
-    u.add_argument("--keep-data", action="store_true", help="keep the ~/.pc-control data folder (allow list, approvals)")
-    sub.add_parser("status", help="show whether it is installed and connected")
-    sub.add_parser("pause", help="kill switch: every tool refuses")
-    sub.add_parser("resume", help="remove the pause")
-    sub.add_parser("serve", help="launch the MCP server (what Claude Code runs)")
-    up = sub.add_parser("update", help="update from any earlier version and reinstall with the same settings")
-    up.add_argument("--stop-servers", action="store_true", help="stop the PC-Control servers of open Claude Code sessions (Windows cannot replace a running one)")
+    i.add_argument("--allow-reads", action="store_true", help=_t(
+        "allow windows and look without asking", "permitir windows y look sin preguntar"))
+    u = sub.add_parser("uninstall", help=_t("remove everything install added (and the data folder)",
+                                          "quitar lo añadido al instalar (y la carpeta de datos)"))
+    u.add_argument("--keep-data", action="store_true", help=_t(
+        "keep the ~/.pc-control data folder (allow list, approvals)",
+        "conservar la carpeta ~/.pc-control (lista de permitidos y autorizaciones)"))
+    sub.add_parser("status", help=_t("show whether it is installed and connected", "ver si está instalado y conectado"))
+    sub.add_parser("pause", help=_t("kill switch: every tool refuses", "pausar todas las herramientas"))
+    sub.add_parser("resume", help=_t("remove the pause", "reanudar las herramientas"))
+    sub.add_parser("serve", help=_t("launch the MCP server (what Claude Code runs)", "iniciar el servidor MCP"))
+    up = sub.add_parser("update", help=_t("update from any earlier version and reinstall with the same settings",
+                                        "actualizar desde cualquier versión conservando la configuración"))
+    up.add_argument("--stop-servers", action="store_true", help=_t(
+        "stop the PC-Control servers of open Claude Code sessions (Windows cannot replace a running one)",
+        "detener los servidores de sesiones abiertas (Windows no puede sustituirlos mientras se ejecutan)"))
     up.add_argument("--after-exit", default="", help=argparse.SUPPRESS)
-    jv = sub.add_parser("java", help="Java apps (Oracle Forms, Swing): turn the Java Access Bridge on/off for your user, or show its state")
+    jv = sub.add_parser("java", help=_t(
+        "Java apps (Oracle Forms, Swing): turn the Java Access Bridge on/off for your user, or show its state",
+        "aplicaciones Java (Oracle Forms, Swing): activar, desactivar o consultar Java Access Bridge"))
     jv.add_argument("action", choices=["status", "enable", "disable"])
     jv.add_argument("--file", default=None, help=argparse.SUPPRESS)
-    ri = sub.add_parser("reinstall", help="install again with the recorded settings (what update runs after getting the new code)")
+    ri = sub.add_parser("reinstall", help=_t(
+        "install again with the recorded settings (what update runs after getting the new code)",
+        "reinstalar con la configuración guardada (usado tras actualizar el código)"))
     ri.add_argument("--client", choices=["claude", "codex"], default=None)
     for parser in (i, u, sub.choices["status"]):
-        parser.add_argument("--client", choices=["claude", "codex"], default="claude", help="MCP client to configure (default: claude)")
+        parser.add_argument("--client", choices=["claude", "codex"], default="claude", help=_t(
+            "MCP client to configure (default: claude)", "cliente MCP que configurar (predeterminado: claude)"))
     a = ap.parse_args(argv)
     try:
         if a.cmd == "install":
@@ -758,9 +847,20 @@ def main(argv=None):
                 state = codex.status()
             else:
                 state = status()
-            for k, v in state.items(): print(f"{k}: {v}")
+            labels = {"client": "cliente", "registered": "registrado", "connected": "conectado", "mode": "modo",
+                      "skill": "instrucciones", "claude_md": "CLAUDE.md", "agents_md": "AGENTS.md",
+                      "hook": "control de permisos", "paused": "pausado"}
+            for k, v in state.items():
+                if lang() == "es":
+                    k = labels.get(k, k)
+                    if isinstance(v, bool):
+                        v = "sí" if v else "no"
+                    elif v is None:
+                        v = "sin definir"
+                print(f"{k}: {v}")
         elif a.cmd in ("pause", "resume"):
-            set_pause(a.cmd == "pause"); print("paused" if a.cmd == "pause" else "resumed")
+            set_pause(a.cmd == "pause")
+            print(_t("paused", "pausado") if a.cmd == "pause" else _t("resumed", "reanudado"))
         elif a.cmd == "update":
             if a.after_exit:                                           # the new window: wait for the launcher that started us to end, then update
                 import time
@@ -771,11 +871,12 @@ def main(argv=None):
                     print("\n".join(update(a.stop_servers)))
                 finally:
                     try:
-                        input("\nPress Enter to close this window...")
+                        input(_t("\nPress Enter to close this window...", "\nPulsa Intro para cerrar esta ventana..."))
                     except EOFError:
                         pass
             elif _run_from_launcher():
-                print("Updating in a NEW window: Windows cannot replace pc-control.exe while this command runs.")
+                print(_t("Updating in a NEW window: Windows cannot replace pc-control.exe while this command runs.",
+                         "Se actualizará en una ventana NUEVA: Windows no puede sustituir pc-control.exe mientras se ejecuta."))
                 _update_in_new_window(a.stop_servers)
             else:
                 print("\n".join(update(a.stop_servers)))
