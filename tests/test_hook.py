@@ -31,7 +31,7 @@ c["a NEW Claude Code session does not inherit the previous one's permission"] = 
 perm.approve("terminal or console|windowsterminal|1234")
 c["... and its own yes only counts for it"] = hook.decide(look) is None
 perm.session_id = real_sid
-c["the previous session no longer counts as approved (cleaned up when another is approved)"] = not perm.approved("terminal or console|windowsterminal|1234")
+c["another session's yes does not wipe what the user approved in this one"] = perm.approved("terminal or console|windowsterminal|1234")
 c["the session id is stable within the same session"] = perm.session_id() == perm.session_id()
 os.remove(os.path.join(tmp, "perm", "approved.json"))
 
