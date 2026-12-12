@@ -33,7 +33,8 @@ BLOCKED_APPS = {
         "xshell", "ttermpro", "teraterm", "xterm", "rxvt", "urxvt", "nu", "ubuntu", "debian", "kali", "kali-linux", "opensuse", "ubuntu2204",
         "ubuntu2404", "python_console", "idle", "ipython", "jupyter-qtconsole", "cscript", "wscript", "mshta", "wmic", "ssh", "scp", "telnet",
         # programs that run code or change the system without a window of their own (living off the land)
-        "python", "pythonw", "py", "pyw", "node", "deno", "bun", "curl", "wget", "certutil", "bitsadmin", "schtasks", "reg", "sc", "taskkill",
+        "python", "pythonw", "py", "pyw", "rgui", "rterm", "node", "deno", "bun", "curl", "wget", "certutil", "bitsadmin",
+        "schtasks", "reg", "sc", "taskkill",
         "msbuild", "installutil", "forfiles", "pcalua", "regsvcs", "regasm", "cmstp", "odbcconf", "ftp", "tftp"},
     "system administration": {
         "regedit", "regedt32", "mmc", "taskmgr", "consent", "secpol", "gpedit", "eventvwr", "msconfig", "perfmon", "systemsettings",

@@ -13,7 +13,8 @@ def raises(fn, *a):
 
 c = {}
 # blocked categories (auto mode) and normal apps that must NOT be blocked
-for proc in ("keepass", "bitwarden", "powershell", "windowsterminal", "regedit", "taskmgr", "anydesk", "exodus", "claude"):
+for proc in ("keepass", "bitwarden", "powershell", "windowsterminal", "rgui", "rterm", "regedit", "taskmgr",
+             "anydesk", "exodus", "claude"):
     c[f"auto blocks {proc}"] = raises(policy.check_window, "auto", proc, "x", False, set())
 for proc in ("winword", "excel", "explorer", "notepad", "chrome", "code", "calc", "pc_control_host"):
     c[f"auto lets {proc} through"] = not raises(policy.check_window, "auto", proc, "Document", True, set())
