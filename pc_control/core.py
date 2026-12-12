@@ -1535,15 +1535,26 @@ def raw_type(hwnd, text, point=None, replace=False):
     return f"ok ({len(text)} characters delivered as keys inside the app only, {where}; unconfirmed: look to check)"
 
 
-def type_at(hwnd, text, point):
+def type_at(hwnd, text, point, replace=False):
     """Characters for the text area at a screen point whose app publishes no field for it: WM_CHAR to the child window drawn there
     (its own window), never to the focus. Not possible when the point is on the main window itself (no child to address)."""
     if reads_raw_keyboard(hwnd):
-        return raw_type(hwnd, text, point, False)
+        return raw_type(hwnd, text, point, replace)
     child = _top_child_at(hwnd, point[0], point[1])
+    from . import msaa
+    busy = lambda: win32gui.GetForegroundWindow() == hwnd and (
+        _idle_ms() < 250 or _buttons_down() or _keys_down())
+    done = msaa.write_at(hwnd, point, text, replace, host=child, busy=busy)
+    if done is not None:
+        return done
+    if replace:
+        return "did not replace: no verified value setter exists at that point; no select-all keys were sent"
     if not child or child == hwnd:
         return ("did not type: nothing at that point has a window of its own, and typing into the app's focus could go anywhere: "
                 "look again and give a field's id")
+    if win32gui.GetClassName(child) in ("Chrome_RenderWidgetHostHWND", "Internet Explorer_Server"):
+        return ("did not type: that window hosts a whole page, not an individual text field; "
+                "no characters were sent to the page's current focus; use an accessible field's id")
     if not wait_free_keys(child):
         return "did not type: you are holding a modifier key or typing in this same window; your input was left untouched"
     for ch in text.replace("\r\n", "\n").replace("\n", "\r"):
@@ -2162,6 +2173,17 @@ def type_text(query, text, target=None, replace=False, progress=None):
         done = _set_accessible_text(ctrl, text, replace)
         if done:
             return done
+        try:
+            r = ctrl.BoundingRectangle
+            if all(isinstance(v, (int, float)) for v in (r.left, r.top, r.right, r.bottom)):
+                from . import msaa
+                point = ((int(r.left) + int(r.right)) // 2, (int(r.top) + int(r.bottom)) // 2)
+                done = msaa.write_at(hwnd, point, text, replace, host=nh or hwnd,
+                                     busy=lambda: _typing_busy(hwnd, ctrl, nh))
+                if done is not None:
+                    return done
+        except Exception:
+            pass
         if nh and win32gui.IsWindowVisible(nh) and nh != hwnd and not replace:
             # the field has a window of its OWN (Tk text, R's console, custom editors): its characters go to that window only, never
             # to whatever has the focus; then the field is read back to say whether they arrived

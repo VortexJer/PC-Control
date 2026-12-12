@@ -1217,7 +1217,7 @@ def type(window: str, target: str = "", text: str = "", replace: bool = False, c
                 cursor.CURSOR.pointer(pt[0], pt[1], click=False, ms=150, scale=cursor.scale_for(hwnd), owner=hwnd).wait(0.8)
             l, tp = win32gui.GetWindowRect(hwnd)[:2]
             roi = (pt[0] - l - 60, pt[1] - tp - 20, pt[0] - l + 400, pt[1] - tp + 40)
-            return _act(hwnd, hidden, lambda: core.type_at(hwnd, text, pt), roi=roi)
+            return _act(hwnd, hidden, lambda: core.type_at(hwnd, text, pt, replace), roi=roi)
         if not str(target).strip():
             fields = [it for it in core._state.get(hwnd, {}).get("items", {}).values()
                       if it.kind in TEXTKINDS_ALL and not core.is_secret_field(it)] if core._state.get(hwnd) else None
