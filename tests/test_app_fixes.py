@@ -40,6 +40,11 @@ class AppFixes(unittest.TestCase):
             with mock.patch.object(core, "changes", return_value="no changes"):
                 self.assertEqual(server._late_change(1, None, None), server.NOTHING)
 
+    def test_a_disabled_control_is_recognised(self):
+        self.assertTrue(core._greyed_out(mock.Mock(IsEnabled=False)))
+        self.assertFalse(core._greyed_out(mock.Mock(IsEnabled=True)))
+        self.assertFalse(core._greyed_out(object()))
+
     def test_hint_only_when_nothing_happened(self):
         self.assertIn("double=true", actions._open_hint(' | read back: WARNING: it shows something else ("")'))
         self.assertNotIn("double=true", actions._open_hint(" | read back: the control now shows it"))

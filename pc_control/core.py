@@ -1782,6 +1782,14 @@ def invoke(query, target, why="this app ignores mouse messages", double=False):
     return None
 
 
+def _greyed_out(ctrl):
+    """Any app: a control it says is disabled must not get a mouse message that would report success for nothing."""
+    try:
+        return ctrl.IsEnabled in (False, 0)
+    except Exception:
+        return False                                             # cannot tell: press it as before
+
+
 def click(query, target, right=False, double=False, allow_focus=False, rel=None):
     """Order: 1) direct message to the control (no focus)  2) mouse message  (UIA only with allow_focus=True: it may activate the window)."""
     hwnd = find_window(query); st = _state.get(hwnd)
@@ -1805,6 +1813,8 @@ def click(query, target, right=False, double=False, allow_focus=False, rel=None)
                 pass                                                 # no action: pressed by position below (mouse message)
         if it.ctrl is not None and getattr(it, "src", "") != "jab":
             from . import actions
+            if _greyed_out(it.ctrl):
+                return f"did not press: «{it.name[:40]}» is disabled (greyed out) right now: something it needs is missing"
             if actions.scroll_into_view(it.ctrl):                         # out of view (found with look(find=...)): bring it in first
                 rel = None
             elif not right and actions._off(it):
