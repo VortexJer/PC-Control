@@ -110,6 +110,21 @@ class WriteConfirmationTests(unittest.TestCase):
             self.assertEqual(read.call_count, 3)
             self.assertEqual(sleep.call_count, 2)
 
+    def test_a_setter_that_wrote_nothing_lets_the_next_one_try(self):
+        from pc_control import core
+        for failure in ("returns False", "raises"):
+            with self.subTest(failure=failure), patch.object(core.time, "sleep"):
+                first = SimpleNamespace(Value="seed", IsReadOnly=False, State=0)
+                first.SetValue = (unittest.mock.Mock(return_value=False) if failure == "returns False"
+                                  else unittest.mock.Mock(side_effect=RuntimeError("not supported")))
+                second = SimpleNamespace(Value="seed", IsReadOnly=False, State=0)
+                second.SetValue = unittest.mock.Mock(side_effect=lambda value: setattr(second, "Value", value))
+                control = SimpleNamespace(GetValuePattern=lambda: first, GetLegacyIAccessiblePattern=lambda: second)
+                with patch.object(core, "field_value", side_effect=lambda *a, **k: second.Value):
+                    result = core._set_accessible_text(control, "new", False)
+                self.assertTrue(result.startswith("ok (UI Automation LegacyIAccessible"), result)
+                self.assertEqual(second.Value, "seednew")
+
     def test_setter_mutation_then_error_never_retries_another_provider(self):
         from pc_control import core
         for fails_readback in (False, True):

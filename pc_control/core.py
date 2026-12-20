@@ -2092,9 +2092,11 @@ def _typing_busy(hwnd, ctrl=None, native=0):
 
 
 def _set_accessible_text(ctrl, text, replace):
-    """Try only value setters; never focus a field to route keyboard messages to it."""
+    """Try only value setters; never focus a field to route keyboard messages to it. A second setter is tried only when the first
+    one failed AND the field reads exactly as before: otherwise something may have been written, and writing again could double it."""
+    rejected = None
     for getter in ("GetValuePattern", "GetLegacyIAccessiblePattern"):
-        called = False
+        called, old = False, None
         method = "UI Automation " + ("LegacyIAccessible.SetValue" if "Legacy" in getter else "SetValue")
         try:
             pat = getattr(ctrl, getter)()
@@ -2106,7 +2108,10 @@ def _set_accessible_text(ctrl, text, replace):
             value = text if replace else str(old) + text
             called = True
             if pat.SetValue(value) is False:
-                return "did not type: " + method + " rejected the value; unconfirmed: check before retrying"
+                rejected = "did not type: " + method + " rejected the value; unconfirmed: check before retrying"
+                if old is not None and pat.Value == old:
+                    continue
+                return rejected
             back = _read_back(ctrl, text, replace, expected=value)
             if not back:
                 return "unconfirmed: " + method + " returned but the field value cannot be read; check before retrying"
@@ -2114,10 +2119,16 @@ def _set_accessible_text(ctrl, text, replace):
                 return "unconfirmed: " + method + back
             return "ok (" + method + ")" + back
         except Exception:
-            if called:
-                return "unconfirmed: " + method + " raised after the setter was called; check before retrying"
-            continue
-    return None
+            if not called:
+                continue
+            rejected = "unconfirmed: " + method + " raised after the setter was called; check before retrying"
+            try:
+                if old is not None and pat.Value == old:
+                    continue
+            except Exception:
+                pass
+            return rejected
+    return rejected
 
 
 def type_text(query, text, target=None, replace=False, progress=None):
