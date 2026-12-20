@@ -1,5 +1,7 @@
 # PC-Control
 
+![PC-Control: Claude uses your apps, you keep your mouse](docs/pc-control-cover.png)
+
 ![PC-Control: Claude works in a Word window with its own orange cursor while your mouse stays untouched](docs/pc-control.png)
 
 Let an AI see and operate Windows apps cheaply, **without stealing focus, moving your mouse or typing on your keyboard**.
