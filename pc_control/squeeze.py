@@ -6,7 +6,8 @@ import difflib, os, re
 _ANSI = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))")
 _RUN = 4            # from this many identical lines in a row, they are written once with their count
 _MIN = 600          # below this many characters a repeated look is sent whole: nothing worth saving
-_seen = {}          # key -> (lines, answered_short)
+_seen = {}          # key -> (lines, answered_short), the most recently looked at last
+_SEEN_MAX = 32      # windows remembered: a long session opens hundreds, each with its whole element list
 
 
 def on():
@@ -62,5 +63,8 @@ def repeat(key, body):
             diff = "\n".join(diff)
             if changed <= max(2, len(lines) // 5) and len(diff) < len(body) // 2:
                 short = f"only these lines differ from your previous text look; the rest is identical ({again}):\n{diff}"
+    _seen.pop(key, None)
     _seen[key] = (lines, short is not None)
+    while len(_seen) > _SEEN_MAX:
+        del _seen[next(iter(_seen))]
     return short

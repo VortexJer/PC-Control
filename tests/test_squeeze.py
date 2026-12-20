@@ -58,5 +58,14 @@ class Squeeze(unittest.TestCase):
         os.environ.pop("PC_CONTROL_SQUEEZE")
 
 
+class Bounded(unittest.TestCase):
+    def test_only_the_last_windows_are_remembered(self):
+        squeeze._seen.clear()
+        for key in range(1500):
+            squeeze.repeat(key, "[1:OK]")
+        self.assertEqual(len(squeeze._seen), squeeze._SEEN_MAX)
+        self.assertIn(1499, squeeze._seen)
+
+
 if __name__ == "__main__":
     unittest.main()
