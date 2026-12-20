@@ -84,17 +84,23 @@ def user_is_on(owner):
         return False
 
 
-def scale_for(hwnd=0):
-    """Size of the pointer and the bar: set by how big the SCREEN is (the monitor the window is on: its height in pixels against 1080 = 1.0),
-    not by the window and not by its DPI setting. A 1440p monitor gives 1.33, a 4K one 2.0. Between 0.75 and 3."""
+def _pointer_base():
+    """The user's Windows pointer size setting (Settings > Accessibility > Mouse pointer): 32 is the default, 1.0."""
     try:
-        mon = _u.MonitorFromWindow(hwnd or _u.GetForegroundWindow() or 0, 2)                  # MONITOR_DEFAULTTONEAREST
-        class _MI(ctypes.Structure):
-            _fields_ = [("cb", wt.DWORD), ("mon", wt.RECT), ("work", wt.RECT), ("flags", wt.DWORD)]
-        mi = _MI(); mi.cb = ctypes.sizeof(_MI)
-        if mon and _u.GetMonitorInfoW(mon, ctypes.byref(mi)):
-            return max(0.75, min(3.0, (mi.mon.bottom - mi.mon.top) / 1080.0))
-        return max(0.75, min(3.0, _u.GetSystemMetrics(1) / 1080.0))                          # SM_CYSCREEN
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Control Panel\Cursors") as k:
+            return max(16, min(256, int(winreg.QueryValueEx(k, "CursorBaseSize")[0]))) / 32.0
+    except Exception:
+        return 1.0
+
+
+def scale_for(hwnd=0):
+    """Size of the pointer and the bar = the size of the USER'S OWN Windows pointer on that window's screen: the DPI scale (1.0 = 96 dpi,
+    1.5 = 144 dpi: the same factor Windows gives its pointer on that screen) times the pointer size they chose in Windows (default 1.0).
+    Never the size of the screen or of the window."""
+    try:
+        dpi = _u.GetDpiForWindow(hwnd) if hwnd else _u.GetDpiForSystem()
+        return max(0.75, min(3.0, (dpi or 96) / 96.0 * _pointer_base()))
     except Exception:
         return 1.0
 
