@@ -2485,6 +2485,8 @@ def soft_minimize(h, user_window, above=None):
             ctypes.windll.user32.SetWindowPos(h, after, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)   # NOSIZE | NOMOVE | NOACTIVATE
         except Exception:
             pass
+    if above is None and is_store_frame(h):
+        return          # a NEW Store window is never minimized: its app is suspended, and if it was still loading it stays empty
     def later():
         try:
             if win32gui.IsWindow(h) and not win32gui.IsIconic(h) and win32gui.GetForegroundWindow() != h:

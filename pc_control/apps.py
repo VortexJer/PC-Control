@@ -4,7 +4,7 @@ start. Real sessions failed with FileNotFoundError for programs that ARE install
 Order: an existing path -> PATH (with PATHEXT) -> App Paths in the registry (how Win+R finds winword) -> a Start-menu shortcut with that
 name -> a Store app with that name (started through shell:AppsFolder). Nothing is started here.
 """
-import glob, os, shlex, shutil, winreg
+import ctypes, glob, os, shlex, shutil, winreg
 
 ALIASES = {"word": "winword", "excel": "excel", "powerpoint": "powerpnt", "outlook": "outlook", "paint": "mspaint",
            "calculadora": "calc", "calculator": "calc", "bloc de notas": "notepad", "edge": "msedge", "explorador": "explorer",
@@ -82,6 +82,23 @@ def store_apps():
         return {}
 
 
+PROGRAMS_AND_SCRIPTS = {".exe", ".com", ".bat", ".cmd", ".scr", ".pif", ".cpl", ".msc", ".msi", ".lnk", ".url", ".jar", ".ps1", ".vbs",
+                        ".vbe", ".js", ".jse", ".wsf", ".wsh", ".hta", ".reg", ".appref-ms"}
+SCRIPT_HOSTS = {"wscript.exe", "cscript.exe", "mshta.exe", "msiexec.exe", "regedit.exe", "cmd.exe", "powershell.exe", "pwsh.exe",
+                "rundll32.exe", "python.exe", "py.exe"}
+
+
+def _program_for(document):
+    """The program Windows associates with this document ("" if none, or if it is one that RUNS what it is given)."""
+    buf, n = ctypes.create_unicode_buffer(1024), ctypes.c_uint(1024)
+    # ASSOCSTR_EXECUTABLE (FindExecutableW answers "no association" for .pptx on a current Office)
+    failed = ctypes.windll.shlwapi.AssocQueryStringW(0, 2, os.path.splitext(document)[1], None, buf, ctypes.byref(n))
+    program = buf.value
+    if failed or not os.path.isfile(program) or os.path.basename(program).lower() in SCRIPT_HOSTS | {"openwith.exe"}:
+        return ""
+    return program
+
+
 def resolve(command):
     """(command to run, how it was found, exe name for the focus guard). exe name None if nothing was found."""
     folder = os.path.expandvars(command.strip().strip('"'))
@@ -92,6 +109,12 @@ def resolve(command):
     if low.startswith(URI_SCHEMES) and not os.path.isfile(os.path.expandvars(exe)):
         return f'explorer.exe "{command.strip()}"', "URI through the shell", "explorer"      # a URI is not a program: the shell opens it
     if os.path.isfile(os.path.expandvars(exe)):
+        path = os.path.abspath(os.path.expandvars(exe))
+        if os.path.splitext(path)[1].lower() not in PROGRAMS_AND_SCRIPTS:      # a document: its program opens it
+            program = _program_for(path)
+            if program:
+                return (f'"{program}" "{path}" {rest}'.strip(), "opened with its program",
+                        os.path.splitext(os.path.basename(program))[0].lower())
         return command, "as written", os.path.splitext(os.path.basename(exe))[0].lower()
     alias = ALIASES.get(command.strip().casefold()) or ALIASES.get(low)
     if alias and alias.endswith(":"):

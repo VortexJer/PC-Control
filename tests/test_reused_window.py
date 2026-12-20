@@ -38,6 +38,12 @@ try:
     got = apps.resolve(r'"C:\\Windows\\"')
     c["a folder path is opened in Explorer"] = got[0].startswith('explorer.exe "') and got[0].endswith('Windows"') and got[2] == "explorer"
 
+    import tempfile
+    doc = tempfile.NamedTemporaryFile(suffix=".txt", delete=False).name
+    got = apps.resolve(f'"{doc}"')
+    c["a document is opened with its program"] = got[1] == "opened with its program" and doc in got[0] and got[2] != "explorer"
+    c["a script is not handed to its program"] = apps.resolve(r'"C:\\Windows\\System32\\slmgr.vbs"')[1] == "as written"
+
     # the user's own Explorer window coming up during a shell launch is not the app's, although the launcher IS explorer.exe
     win, proc = core.win32gui, core.win32process
 

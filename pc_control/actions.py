@@ -591,7 +591,7 @@ def shortcut(query, combo_text):
         return "did not press: you are using this window; the shortcut would interrupt your input"
     if not combo:
         return "did not press: write the shortcut like ctrl+s, ctrl+shift+n or alt+f4"
-    if win32gui.GetClassName(hwnd) in ("XLMAIN", "OpusApp") and combo in (("ctrl", "s"), ("ctrl", "g")):
+    if win32gui.GetClassName(hwnd) in ("XLMAIN", "OpusApp", "PPTFrameClass") and combo in (("ctrl", "s"), ("ctrl", "g")):
         save_key = office.save_combo(hwnd)
         if combo == save_key:
             return office.save(hwnd)

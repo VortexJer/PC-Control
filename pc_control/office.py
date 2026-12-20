@@ -133,7 +133,12 @@ def save_combo(hwnd):
     """The save shortcut of this Office by its interface language: Spanish uses ctrl+g (ctrl+s is underline there)."""
     import win32gui
     try:
-        app = excel_app(hwnd) if win32gui.GetClassName(hwnd) == "XLMAIN" else word._get_app()
+        cls = win32gui.GetClassName(hwnd)
+        if cls == "PPTFrameClass":
+            pres = _presentation(hwnd)
+            app = word.call(lambda: pres.Application)
+        else:
+            app = excel_app(hwnd) if cls == "XLMAIN" else word._get_app()
         lang = word.call(lambda: app.LanguageSettings.LanguageID(2))                # msoLanguageIDUI
         return ("ctrl", "g") if lang & 0x3FF == 0x0A else ("ctrl", "s")              # primary language 0x0A = Spanish
     except Exception:
