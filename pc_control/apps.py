@@ -84,6 +84,9 @@ def store_apps():
 
 def resolve(command):
     """(command to run, how it was found, exe name for the focus guard). exe name None if nothing was found."""
+    folder = os.path.expandvars(command.strip().strip('"'))
+    if os.path.isabs(folder) and os.path.isdir(folder):               # a folder is not a program: Explorer shows it
+        return f'explorer.exe "{os.path.normpath(folder)}"', "folder through the shell", "explorer"
     exe, rest = split(command)
     low = exe.casefold()
     if low.startswith(URI_SCHEMES) and not os.path.isfile(os.path.expandvars(exe)):

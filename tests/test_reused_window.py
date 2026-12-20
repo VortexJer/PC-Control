@@ -34,6 +34,10 @@ try:
     core.SINGLE_INSTANCE.clear()
     core._open_window_of, core._all_windows = looked
 
+    from pc_control import apps
+    got = apps.resolve(r'"C:\\Windows\\"')
+    c["a folder path is opened in Explorer"] = got[0].startswith('explorer.exe "') and got[0].endswith('Windows"') and got[2] == "explorer"
+
     # the user's own Explorer window coming up during a shell launch is not the app's, although the launcher IS explorer.exe
     win, proc = core.win32gui, core.win32process
 
