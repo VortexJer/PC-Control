@@ -650,11 +650,19 @@ def walk_uia(hwnd, rect, budget_s=6.0, max_nodes=2500, offscreen_ok=False):
                 stack.extend((ch, d + 1, (kind[:-7].lower(), name), host) for ch in reversed(c.GetChildren()))
             except Exception:
                 pass
-    seen, out = set(), []                                        # WinUI publishes a box and, inside it, the same box again: once
+    return [it for it in once(items) if not _covered(hwnd, it)]  # what another window of the app covers is not offered (or clicked through)
+
+
+def once(items):
+    """WinUI publishes one control as several nested elements with the same name and place (menu entry > button > label, box > box):
+    the outermost is enough, and several would make its name ambiguous. Items come in tree order (a parent before its children)."""
+    seen, out = {}, []
     for it in items:
-        key = (it.kind, it.name, it.rect)
-        if key not in seen and not _covered(hwnd, it):           # what another window of the app covers is not offered (or clicked through)
-            seen.add(key); out.append(it)
+        kinds = seen.setdefault((it.name, it.rect), set())
+        if not (it.kind in kinds or (it.kind == "button" and kinds & {"menuitem"})
+                or (it.kind == "text" and kinds & {"menuitem", "button", "tabitem", "splitbutton", "edit"})):
+            out.append(it)
+        kinds.add(it.kind)
     return out
 
 def popup_windows(hwnd):
