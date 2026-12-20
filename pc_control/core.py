@@ -2523,7 +2523,8 @@ def _open_minimized(command, wait_s, creationflags, focus_guard, env=None):
             win32process.GetWindowThreadProcessId(h)[1] in family
             or (h not in before and win32gui.GetWindowText(h) and win32gui.GetClassName(h) not in SHELL_CLASSES
                 and (win32gui.GetClassName(h) == "ApplicationFrameWindow" and (handoff or early) or handoff and via_shell)
-                and app_window(h))) else None, None)
+                and app_window(h))
+            or (via_shell and h not in before and win32gui.GetWindowText(h) and app_window(h) and _is_that_app(h, command))) else None, None)
         for h in mine:
             if h in before or h in found:
                 continue
@@ -2550,6 +2551,11 @@ def _open_minimized(command, wait_s, creationflags, focus_guard, env=None):
                 soft_minimize(h, fg0, above0.get(h)); reused[h] = win32gui.GetWindowText(h)[:50]; last = time.time()
             elif win32gui.GetWindowText(h) != title:
                 reused[h] = win32gui.GetWindowText(h)[:50]; last = time.time()
+        if via_shell and not found and not reused and time.time() - t0 > SINGLE_INSTANCE_S:
+            had = _open_window_of(before, command)
+            if had:
+                reused[had] = win32gui.GetWindowText(had)[:50]
+                break
         if (any(found.values()) or (reused and p.poll() is not None)) and time.time() - last > 0.6:
             break
         time.sleep(0.001)
@@ -2787,6 +2793,20 @@ def _reused_window(focus_guard, before, fg0, exe, family, via_shell, command):
     return fg
 
 
+SINGLE_INSTANCE_S = 2.5        # a Store app with no new window by now, and one already open, answered with that one
+
+
+def _open_window_of(before, command):
+    """A window the asked Store app already had (0 if none): single-instance apps show no new window when launched again."""
+    for h in before:
+        try:
+            if win32gui.IsWindowVisible(h) and win32gui.GetWindowText(h) and app_window(h) and _is_that_app(h, command):
+                return h
+        except win32gui.error:
+            continue
+    return 0
+
+
 def open_behind(command, exe, wait_s=15.0, env=None):
     """Open an app NOT minimized but behind all the user's windows, without activating it and without drawing it above anything: its button
     is in the taskbar and its window can be read and used (browsers and some apps hide their content while minimized). The focus is never
@@ -2824,7 +2844,10 @@ def open_behind(command, exe, wait_s=15.0, env=None):
                 frame = ((handoff or (store and system_stub and not focus_guard.user_recent()))
                          and win32gui.GetWindowText(h) and app_window(h)
                          and (store or (home and os.path.dirname(process_path(pid)).lower() == home)))
-                if pid == p.pid or psutil_name(pid) == exe or pid in family or frame:   # also a window handed to a running browser
+                # the Store app that was asked for, whatever its window class (a WinUI desktop app is not in a frame) and also while
+                # the user is busy: its package says it is that app
+                asked = via_shell and win32gui.GetWindowText(h) and app_window(h) and _is_that_app(h, command)
+                if pid == p.pid or psutil_name(pid) == exe or pid in family or frame or asked:   # also a window handed to a running browser
                     try:
                         try:
                             focus_guard.verify_window(h, timeout=3.0)
@@ -2838,6 +2861,11 @@ def open_behind(command, exe, wait_s=15.0, env=None):
             old = _reused_window(focus_guard, before, fg0, exe, family, via_shell, command)
             if old and old not in found:
                 found[old] = win32gui.GetWindowText(old)[:50]; last = time.time()
+            if via_shell and not found and time.time() - t0 > SINGLE_INSTANCE_S:
+                had = _open_window_of(before, command)
+                if had:
+                    found[had] = win32gui.GetWindowText(had)[:50]
+                    break
             if any(found.values()) and time.time() - last > 0.3:
                 break
             time.sleep(0.005)
