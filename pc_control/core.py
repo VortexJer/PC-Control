@@ -2500,7 +2500,7 @@ def soft_minimize(h, user_window, above=None):
 def _open_minimized(command, wait_s, creationflags, focus_guard, env=None):
     """Launch an app MINIMIZED and without activating it: no window on screen, no focus stolen, and its button stays in the
     taskbar so you can open it with a click. If the app ignores the request and appears open, it is minimized immediately."""
-    si = subprocess.STARTUPINFO(); si.dwFlags |= subprocess.STARTF_USESHOWWINDOW; si.wShowWindow = 7   # SW_SHOWMINNOACTIVE
+    si = quiet_startup(7)                                   # SW_SHOWMINNOACTIVE
     before = _all_windows(); fg0 = win32gui.GetForegroundWindow()
     p = focus_guard.launch(command, startupinfo=si, creationflags=creationflags, cwd=app_dir(command), env=env)
     found, honored, t0, last = {}, True, time.time(), 0.0
@@ -2586,6 +2586,15 @@ def _open_minimized(command, wait_s, creationflags, focus_guard, env=None):
         else "no window with a title (it may be single-instance, or take longer)")
     return {"pid": p.pid, "pids": sorted(own), "windows": [{"hwnd": h, "title": t} for h, t in found.items() if t],
             "minimizada_de_origen": honored, "foco_intacto": win32gui.GetForegroundWindow() == fg0, "reused": list(reused), "note": note}
+
+
+def quiet_startup(show):
+    """How PC-Control starts a program: with this show command, and without the "working in background" pointer that Windows
+    otherwise puts on the user's mouse while it loads (STARTF_FORCEOFFFEEDBACK)."""
+    si = subprocess.STARTUPINFO()
+    si.dwFlags |= subprocess.STARTF_USESHOWWINDOW | 0x00000080
+    si.wShowWindow = show
+    return si
 
 
 def is_store_frame(h):
@@ -2889,7 +2898,7 @@ def open_behind(command, exe, wait_s=15.0, env=None):
     if had:
         return had
     before = _all_windows(); fg0 = win32gui.GetForegroundWindow()
-    si = subprocess.STARTUPINFO(); si.dwFlags |= subprocess.STARTF_USESHOWWINDOW; si.wShowWindow = 4   # SW_SHOWNOACTIVATE
+    si = quiet_startup(4)                                   # SW_SHOWNOACTIVATE
     pids = set()
     from .focus import FocusGuard
     focus_guard = FocusGuard(exe).start()

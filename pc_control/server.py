@@ -1583,7 +1583,7 @@ def _lines_matching(text, find, limit=40):
 
 def _open_console(command):
     """A console program (cmd, powershell) needs a console of its OWN: started like any app it would live inside the server's hidden one."""
-    si = subprocess.STARTUPINFO(); si.dwFlags |= subprocess.STARTF_USESHOWWINDOW; si.wShowWindow = 7          # minimized, no focus
+    si = core.quiet_startup(7)                                             # minimized, no focus
     p = subprocess.Popen(command, creationflags=0x10, startupinfo=si, cwd=core.app_dir(command))             # CREATE_NEW_CONSOLE
     t0, hw = time.time(), 0
     while time.time() - t0 < 8 and not hw:
