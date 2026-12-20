@@ -49,6 +49,8 @@ TITLES = {"pointer": "pc-control-cursor", "caret": "pc-control-caret", "note": "
 _u = ctypes.WinDLL("user32", use_last_error=True)
 _u.GetAncestor.argtypes = [wt.HWND, wt.UINT]; _u.GetAncestor.restype = wt.HWND
 _u.GetForegroundWindow.restype = wt.HWND
+_u.MonitorFromWindow.argtypes = [wt.HWND, wt.DWORD]; _u.MonitorFromWindow.restype = wt.HANDLE
+_u.GetMonitorInfoW.argtypes = [wt.HANDLE, ctypes.c_void_p]
 
 
 def mode():
@@ -83,10 +85,16 @@ def user_is_on(owner):
 
 
 def scale_for(hwnd=0):
-    """Scale of that window's screen (1.0 = 96 dpi, 1.5 = 144 dpi...). It is what adapts the cursor size."""
+    """Size of the pointer and the bar: set by how big the SCREEN is (the monitor the window is on: its height in pixels against 1080 = 1.0),
+    not by the window and not by its DPI setting. A 1440p monitor gives 1.33, a 4K one 2.0. Between 0.75 and 3."""
     try:
-        dpi = _u.GetDpiForWindow(hwnd) if hwnd else _u.GetDpiForSystem()
-        return max(0.75, min(3.0, (dpi or 96) / 96.0))
+        mon = _u.MonitorFromWindow(hwnd or _u.GetForegroundWindow() or 0, 2)                  # MONITOR_DEFAULTTONEAREST
+        class _MI(ctypes.Structure):
+            _fields_ = [("cb", wt.DWORD), ("mon", wt.RECT), ("work", wt.RECT), ("flags", wt.DWORD)]
+        mi = _MI(); mi.cb = ctypes.sizeof(_MI)
+        if mon and _u.GetMonitorInfoW(mon, ctypes.byref(mi)):
+            return max(0.75, min(3.0, (mi.mon.bottom - mi.mon.top) / 1080.0))
+        return max(0.75, min(3.0, _u.GetSystemMetrics(1) / 1080.0))                          # SM_CYSCREEN
     except Exception:
         return 1.0
 

@@ -77,8 +77,11 @@ def pointer(W, H, hx, hy, s, pal, ring=0):
         rw = _mask(W, H, lambda d: d.ellipse([(hx - r - 1.4 * s) * K, (hy - r - 1.4 * s) * K, (hx + r + 1.4 * s) * K, (hy + r + 1.4 * s) * K], outline=255, width=max(1, round(s * K))))
         _paint(cv, rw, a["edge"], opacity=.55 * (1 - p))
 
-    def body_d(d): d.polygon(pts, fill=255); d.line(pts + [pts[0]], fill=255, width=2 * rr, joint="curve")
-    def key_d(d): d.polygon(pts, fill=255); d.line(pts + [pts[0]], fill=255, width=2 * (rr + lw), joint="curve")
+    def rounded(d, r):                                   # a round join at EVERY vertex (a closed line only rounds the inner ones: the first vertex,
+        d.polygon(pts, fill=255); d.line(pts + [pts[0]], fill=255, width=max(1, 2 * r))   # the tip, was left cut open)
+        for x, y in pts: d.ellipse([x - r, y - r, x + r, y + r], fill=255)
+    def body_d(d): rounded(d, rr)
+    def key_d(d): rounded(d, rr + lw)
     body, key = _mask(W, H, body_d), _mask(W, H, key_d)
     _paint(cv, _shift(_blur(_cap(key, .5), 2.2 * s), 0, int(1.6 * s)), (0, 0, 0))
     dk = lambda c: tuple(int(v * (1 - .26 * press)) for v in c)
