@@ -83,6 +83,19 @@ fg0, ms, user, recs = run_case("settings reused", [["open_app", {"command": "ms-
 c["Settings already open: the foreground is back with the user within 150 ms (or never taken)"] = ms <= 150
 c["Settings: no helper window named as the app"] = "PopupHost" not in recs[0]["text"]
 
+# behind=true (not minimized): the path where the app really paints its window, so where it grabs the keyboard
+kill("CalculatorApp.exe")
+fg0, ms, user, recs = run_case("calculator behind", [["open_app", {"command": "Calculadora", "behind": True}], ["sleep", {"s": 2}]])
+c["Calculator behind: the foreground is back with the user within 150 ms (or never taken)"] = ms <= 150
+c["Calculator behind: no 'took the keyboard focus' note"] = "took the keyboard focus" not in recs[0]["text"]
+kill("CalculatorApp.exe")
+run_case("settings behind, first", [["open_app", {"command": "ms-settings:about", "behind": True}], ["sleep", {"s": 2}]])
+time.sleep(9)                                                      # past every guard of the first call: its window is just "there"
+fg0, ms, user, recs = run_case("settings behind, its window reused", [["open_app", {"command": "ms-settings:sound", "behind": True}],
+                                                                     ["sleep", {"s": 2}]])
+c["Settings reused behind: the foreground is back with the user within 150 ms (or never taken)"] = ms <= 150
+c["Settings reused behind: open_app names the window it reused"] = "no window with a title" not in recs[0]["text"]
+
 # The user's own choices (simulated: a live version would have to bring a window to the front of the user's screen)
 from pc_control import focus
 g = focus.FocusGuard.__new__(focus.FocusGuard)

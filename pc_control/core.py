@@ -2481,6 +2481,7 @@ def _open_minimized(command, wait_s, creationflags, focus_guard, env=None):
     found, honored, t0, last = {}, True, time.time(), 0.0
     family = {p.pid}
     via_shell = os.path.basename(_exe_of(command)).lower() in ("explorer", "explorer.exe")     # shell:AppsFolder\... (Store apps)
+    system_stub = _system_stub(process_path(p.pid) or _exe_of(command))
     exe_name = os.path.splitext(os.path.basename(_exe_of(command)))[0].lower()
     # A single-instance app (the modern Notepad) hands the request to its EXISTING process, which may restore its minimized window:
     # those windows are watched, and put back minimized if they come up without the user asking.
@@ -2495,11 +2496,14 @@ def _open_minimized(command, wait_s, creationflags, focus_guard, env=None):
         mine = []
         # A launcher stub that hands off and exits (calc.exe -> the Store Calculator's frame) leaves a NEW frame window: it is the app's,
         # unless the user clicked or switched meanwhile (then a new window may be one they opened)
-        handoff = (via_shell or p.poll() is not None) and not focus_guard.user_recent()
+        quiet = not focus_guard.user_recent()
+        handoff = (via_shell or p.poll() is not None) and quiet
+        early = system_stub and quiet                        # a Store frame needs no waiting for the Windows stub to exit
         win32gui.EnumWindows(lambda h, _: mine.append(h) if win32gui.IsWindowVisible(h) and (
             win32process.GetWindowThreadProcessId(h)[1] in family
-            or (handoff and h not in before and win32gui.GetWindowText(h) and win32gui.GetClassName(h) not in SHELL_CLASSES
-                and (via_shell or win32gui.GetClassName(h) == "ApplicationFrameWindow") and app_window(h))) else None, None)
+            or (h not in before and win32gui.GetWindowText(h) and win32gui.GetClassName(h) not in SHELL_CLASSES
+                and (win32gui.GetClassName(h) == "ApplicationFrameWindow" and (handoff or early) or handoff and via_shell)
+                and app_window(h))) else None, None)
         for h in mine:
             if h in before or h in found:
                 continue
@@ -2516,6 +2520,9 @@ def _open_minimized(command, wait_s, creationflags, focus_guard, env=None):
                 found[h] = win32gui.GetWindowText(h)[:50]; last = time.time()
             except win32gui.error:
                 continue                  # a passing window that closed meanwhile: not the app's
+        old = _reused_window(focus_guard, before, fg0, exe_name, family, via_shell, command)
+        if old and old not in reused:
+            reused[old] = win32gui.GetWindowText(old)[:50]; last = time.time()
         for h, title in reuse.items():
             if not win32gui.IsWindow(h) or focus_guard.user_recent():
                 continue
@@ -2679,6 +2686,57 @@ class _BackOnCreate:
 BACK_GRACE_S = 8.0           # the hook outlives open_behind by this long: apps open a second window (splash, then the main one) a bit later
 
 
+def _system_stub(program):
+    """A launcher that ships with Windows (calc.exe): it may hand off to a Store app and still be running while that app's frame
+    already has the keyboard."""
+    return os.path.normcase(program or "").startswith(os.path.normcase(os.environ.get("SystemRoot", "C:/Windows")))
+
+
+def package_family(pid):
+    """The Store/packaged app a process belongs to ("Microsoft.OneDrive.Photos_8wekyb3d8bbwe"), "" for an ordinary program."""
+    k = ctypes.windll.kernel32
+    k.OpenProcess.restype = ctypes.c_void_p
+    h = k.OpenProcess(0x1000, False, pid)
+    if not h:
+        return ""
+    try:
+        buf = ctypes.create_unicode_buffer(256); n = ctypes.wintypes.UINT(256)
+        return buf.value if k.GetPackageFamilyName(ctypes.c_void_p(h), ctypes.byref(n), buf) == 0 else ""
+    finally:
+        k.CloseHandle(ctypes.c_void_p(h))
+
+
+def _is_that_app(pid, command):
+    """The process is of the Store app this command asks for (shell:AppsFolder\\<family>!<id>)."""
+    fam = package_family(pid)
+    return bool(fam) and (fam + "!").lower() in command.lower()
+
+
+def _reused_window(focus_guard, before, fg0, exe, family, via_shell, command):
+    """A window that ALREADY existed and took the keyboard during our launch: a single-instance app (Settings, a running browser)
+    answered with the window it had. It is the app's, so it is registered for the guard to give the focus back. 0 if it is not ours,
+    or if the user did anything lately (then the switch may be theirs)."""
+    fg = win32gui.GetForegroundWindow()
+    if not fg or fg == fg0 or fg not in before or focus_guard.user_recent():
+        return 0
+    try:
+        tid, pid = win32process.GetWindowThreadProcessId(fg)
+        name = psutil_name(pid)
+        if not (name == exe or (pid in family and not via_shell)
+                or (via_shell and (win32gui.GetClassName(fg) == "ApplicationFrameWindow" or name in CHROMIUM | {"firefox"}
+                                   or _is_that_app(pid, command)))):
+            return 0
+        focus_guard.targets[fg] = (tid, pid)              # ours from now: give the keyboard back first, then try to hook it
+        focus_guard.give_back()
+        try:
+            focus_guard.verify_window(fg, timeout=1.0)
+        except RuntimeError:
+            pass                                          # a frame that rejects the DLL: the give-back still knows it is the app's
+    except Exception:
+        return 0
+    return fg
+
+
 def open_behind(command, exe, wait_s=15.0, env=None):
     """Open an app NOT minimized but behind all the user's windows, without activating it and without drawing it above anything: its button
     is in the taskbar and its window can be read and used (browsers and some apps hide their content while minimized). The focus is never
@@ -2695,6 +2753,7 @@ def open_behind(command, exe, wait_s=15.0, env=None):
         family, next_tree = {p.pid}, 0.0
         via_shell = os.path.basename(_exe_of(command)).lower() in ("explorer", "explorer.exe")
         home = os.path.dirname(process_path(p.pid) or (_exe_of(command) if os.path.isabs(_exe_of(command)) else "")).lower()
+        system_stub = _system_stub(home)
         while time.time() - t0 < wait_s:
             if time.time() >= next_tree:                         # launchers hand the window to a child (wmplayer, soffice, git-gui)
                 family |= _descendants(family); pids.update(family); next_tree = time.time() + 0.1
@@ -2709,9 +2768,12 @@ def open_behind(command, exe, wait_s=15.0, env=None):
                     continue
                 # ... or a window of the program the launcher handed the request to, installed next to it (scalc.exe -> the
                 # soffice.bin that was already running): same folder, so it is the same application, not a stray window
-                frame = (handoff and win32gui.GetWindowText(h) and app_window(h)
-                         and (win32gui.GetClassName(h) == "ApplicationFrameWindow"
-                              or (home and os.path.dirname(process_path(pid)).lower() == home)))
+                store = win32gui.GetClassName(h) == "ApplicationFrameWindow"
+                # A Windows stub (calc.exe) lives on a moment after the Store app's frame has the keyboard: waiting for it to exit left
+                # the frame unclaimed, so not given back, for ~0.3 s. Only a Store frame, which the stub itself never creates.
+                frame = ((handoff or (store and system_stub and not focus_guard.user_recent()))
+                         and win32gui.GetWindowText(h) and app_window(h)
+                         and (store or (home and os.path.dirname(process_path(pid)).lower() == home)))
                 if pid == p.pid or psutil_name(pid) == exe or pid in family or frame:   # also a window handed to a running browser
                     try:
                         try:
@@ -2723,6 +2785,9 @@ def open_behind(command, exe, wait_s=15.0, env=None):
                         found[h] = win32gui.GetWindowText(h)[:50]; last = time.time()
                     except win32gui.error:
                         continue          # a passing window that closed meanwhile
+            old = _reused_window(focus_guard, before, fg0, exe, family, via_shell, command)
+            if old and old not in found:
+                found[old] = win32gui.GetWindowText(old)[:50]; last = time.time()
             if any(found.values()) and time.time() - last > 0.3:
                 break
             time.sleep(0.005)
