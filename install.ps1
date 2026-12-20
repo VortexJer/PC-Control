@@ -91,8 +91,8 @@ if ($Editable) {
 } elseif ($hasSource) {
     & python -m pip install --upgrade $PSScriptRoot
 } else {
-    # only this script was downloaded: install the latest version straight from GitHub (no git needed)
-    & python -m pip install --upgrade 'https://github.com/VortexJer/PC-Control/archive/refs/heads/main.zip'
+    # only this script was downloaded: install the latest release straight from PyPI (no git needed)
+    & python -m pip install --upgrade 'claude-pc-control'
 }
 if ($LASTEXITCODE -ne 0) { throw (Get-PcControlText 'pip install failed.' 'La instalación con pip falló.') }
 

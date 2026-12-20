@@ -9,7 +9,7 @@
 #>
 param([switch]$StopServers)
 $ErrorActionPreference = 'Stop'
-$zip = 'https://github.com/VortexJer/PC-Control/archive/refs/heads/main.zip'
+$zip = 'claude-pc-control'   # the latest release published on PyPI (not the unsigned main branch)
 function Get-PcControlLanguage {
     $forced = if ($env:PC_CONTROL_LANG) { $env:PC_CONTROL_LANG } else { $env:PCSIGHT_LANG }
     $forced = "$forced".Trim().ToLowerInvariant()
