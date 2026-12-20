@@ -73,6 +73,8 @@ Tools `mcp__PC-Control__*`: `windows`, `look`, `click`, `type`, `scroll`, `read`
    - FAST: every call costs a round trip. Elements can be targeted by NAME without a prior `look`, and several actions on one window go in ONE
      `steps` call (e.g. click "File", click "Save", type the name, key enter); it stops by itself if a step fails or needs the user's permission.
    - Excel: the grid is not in `look`; `read(window)` gives the cells and `type(window, "B3", text)` writes one (`=...` = formula).
+   - PowerPoint: `look` lists the boxes of the slide on screen; `type(window, "slide 2:title", text)` writes one (title, body, notes, a box
+     number or name, a table cell as `slide 2:3(1,2)`). `read(window)` gives every slide.
    - Keep `look` in mode auto: ask for `mode=image` only when the text really is not enough (an image costs several times more).
 
 ## Rules
