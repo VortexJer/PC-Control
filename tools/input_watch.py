@@ -7,9 +7,15 @@ import time
 CALLBACK = ctypes.WINFUNCTYPE(None, W.HANDLE, W.DWORD, W.HWND, W.LONG, W.LONG, W.DWORD, W.DWORD)
 
 
+class LastInputInfo(ctypes.Structure):
+    _fields_ = [("cbSize", W.UINT), ("dwTime", W.DWORD)]
+
+
 class InputWatch:
     def __init__(self):
         self.events = []
+        self.process_events = []
+        self.input_events = []
         self.ready, self.stop = threading.Event(), threading.Event()
         self.error = None
 
@@ -18,7 +24,18 @@ class InputWatch:
         u.SetWinEventHook.argtypes = [W.DWORD, W.DWORD, W.HMODULE, CALLBACK, W.DWORD, W.DWORD, W.DWORD]
         u.SetWinEventHook.restype = W.HANDLE
         u.UnhookWinEvent.argtypes = [W.HANDLE]
-        callback = CALLBACK(lambda hook, event, hwnd, obj, child, tid, ms: self.events.append((event, hwnd, ms)))
+        u.GetLastInputInfo.argtypes = [ctypes.POINTER(LastInputInfo)]
+        def record(hook, event, hwnd, obj, child, tid, ms):
+            pid = W.DWORD()
+            u.GetWindowThreadProcessId(W.HWND(hwnd), ctypes.byref(pid))
+            self.events.append((event, hwnd, ms))
+            self.process_events.append((event, hwnd, pid.value, ms))
+            last = LastInputInfo()
+            last.cbSize = ctypes.sizeof(last)
+            tick = last.dwTime if u.GetLastInputInfo(ctypes.byref(last)) else None
+            self.input_events.append((event, hwnd, pid.value, ms, tick))
+
+        callback = CALLBACK(record)
         hooks = [u.SetWinEventHook(event, event, None, callback, 0, 0, 0) for event in (0x0003, 0x8005)]
         if not all(hooks):
             self.error = "Could not install read-only foreground/focus event observers"
