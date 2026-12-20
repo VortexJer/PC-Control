@@ -513,7 +513,13 @@ def _native_host(c):
     """The container's own native window (0 if none); -1 if it has one that is not visible (everything under it is invisible)."""
     try:
         nh = c.NativeWindowHandle
-        return (-1 if not win32gui.IsWindowVisible(nh) else nh) if nh else 0
+        if not nh or win32gui.IsWindowVisible(nh):
+            return nh or 0
+        # WinUI 3 islands: the content hangs from an input window that is never "visible", so that says nothing about it. The
+        # island it belongs to (its parent) is what is shown or hidden.
+        if win32gui.GetClassName(nh) == "InputSiteWindowClass" and win32gui.IsWindowVisible(win32gui.GetParent(nh)):
+            return win32gui.GetParent(nh)
+        return -1
     except Exception:
         return 0
 
@@ -644,7 +650,12 @@ def walk_uia(hwnd, rect, budget_s=6.0, max_nodes=2500, offscreen_ok=False):
                 stack.extend((ch, d + 1, (kind[:-7].lower(), name), host) for ch in reversed(c.GetChildren()))
             except Exception:
                 pass
-    return [it for it in items if not _covered(hwnd, it)]       # what another window of the app covers is not offered (or clicked through)
+    seen, out = set(), []                                        # WinUI publishes a box and, inside it, the same box again: once
+    for it in items:
+        key = (it.kind, it.name, it.rect)
+        if key not in seen and not _covered(hwnd, it):           # what another window of the app covers is not offered (or clicked through)
+            seen.add(key); out.append(it)
+    return out
 
 def popup_windows(hwnd):
     """Open menus that are a SEPARATE window from the app: same process, visible, and pop-ups (class #32768, owned windows or title-less drop-downs)."""
