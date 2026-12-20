@@ -660,7 +660,9 @@ class FocusGuard:
 
     def refresh(self):
         alive = {p.pid for p in self.processes if p.poll() is None}
-        named, threads = snapshot(self.exe, alive)
+        # A launcher that handed over and exited (git-gui.exe -> wish, sqldeveloper.exe -> java) is still the root of what it
+        # started: its Popen keeps its handle, so Windows cannot give its pid to another process meanwhile.
+        named, threads = snapshot(self.exe, {p.pid for p in self.processes})
         # Retain actual process handles for our launches, rather than following
         # a dead PID if Windows later reuses its numeric identifier.
         self.pids = named | alive
