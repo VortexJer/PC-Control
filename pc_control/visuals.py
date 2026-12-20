@@ -62,7 +62,7 @@ def colours(pal):
 
 # ---------------------------------------------------------------- pointer: a closed dart, tip = hotspot
 DART = [(0, 0), (17.5, 6.9), (10.6, 10.6), (6.9, 17.5)]
-DART_SCALE, DART_ROUND = 0.92, 1.3
+DART_SCALE, DART_ROUND = 0.74, 1.3     # 20 % smaller than the first approved size (0.92)
 
 
 def pointer(W, H, hx, hy, s, pal, ring=0):
@@ -71,7 +71,7 @@ def pointer(W, H, hx, hy, s, pal, ring=0):
     pts = [((hx + x * ps) * K, (hy + y * ps) * K) for x, y in DART]
     cv = Image.new("RGBA", (W, H), (0, 0, 0, 0)); press = 0.0
     if ring:
-        p = ring / 12.0; r = (4 + p * 21) * s; press = 1.0 if p < .35 else max(0.0, 1 - (p - .35) / .45)
+        p = ring / 12.0; r = (4 + p * 21) * s * 0.8; press = 1.0 if p < .35 else max(0.0, 1 - (p - .35) / .45)
         rg = _mask(W, H, lambda d: d.ellipse([(hx - r) * K, (hy - r) * K, (hx + r) * K, (hy + r) * K], outline=255, width=max(2, round(2.2 * s * K))))
         _paint(cv, rg, grad=(a["top"], a["bot"]), opacity=.95 * (1 - p) ** 1.25)
         rw = _mask(W, H, lambda d: d.ellipse([(hx - r - 1.4 * s) * K, (hy - r - 1.4 * s) * K, (hx + r + 1.4 * s) * K, (hy + r + 1.4 * s) * K], outline=255, width=max(1, round(s * K))))
