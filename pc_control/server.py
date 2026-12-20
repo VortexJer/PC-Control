@@ -768,8 +768,8 @@ def _ensure_layout(hwnd, hidden, it=None, timeout=None):
     cw, ch = core._size(win32gui.GetWindowRect(hwnd))
     what = f"'{it.name}'" if it else "what I was about to press"
     if cursor.mode() != "off":                           # the banner lasts as long as the wait (10 s) and is isolated to the app
-        l, tp, r, _ = win32gui.GetWindowRect(hwnd)
-        cursor.CURSOR.note(notice_text(ow, oh), (l + r) // 2, tp + 70, hold=timeout, scale=cursor.scale_for(hwnd), owner=hwnd)
+        l, tp, r, bt = win32gui.GetWindowRect(hwnd)
+        cursor.CURSOR.note(notice_text(ow, oh), (l + r) // 2, (tp + bt) // 2, hold=timeout, scale=cursor.scale_for(hwnd), owner=hwnd, vcenter=True)
     t0 = time.time(); end = t0 + timeout
     while time.time() < end:
         time.sleep(0.3)

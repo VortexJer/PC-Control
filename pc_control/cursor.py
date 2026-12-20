@@ -18,7 +18,7 @@ is visible), user (only if the user is in the app: appears when they enter, disa
 import ctypes, ctypes.wintypes as wt, math, os, queue, threading, time
 import numpy as np
 from PIL import Image, ImageDraw
-from . import envvars
+from . import envvars, visuals
 
 SIZE, HOT = 176, 88                                   # roomy canvas: fits the pointer and its ring up to ~3x scale
 EX = 0x00080000 | 0x00000020 | 0x08000000 | 0x00000080   # LAYERED | TRANSPARENT | NOACTIVATE | TOOLWINDOW (NOT topmost: it follows its window)
@@ -26,6 +26,7 @@ SS = 4                                                # supersampling to smooth 
 ARROW = [(0, 0), (0, 19), (5, 15), (8, 22), (12, 20), (9, 14), (15, 14)]   # classic pointer, in pixels at 96 dpi
 ARROW_K = 1.0                                         # somewhat larger than before (0.78); the Windows one is no taller than 22 px
 RING_S, FADE_IN, FADE_OUT = 0.45, 0.18, 0.22
+REST_ALPHA, REST_AFTER = 0.72, 1.2          # at rest (still, a moment after acting) the pointer is a little transparent
 
 
 def speed(name="CURSOR_SPEED", default="1.5"):
@@ -150,115 +151,39 @@ def _canvas():
     return im, ImageDraw.Draw(im)
 
 
+def _premul(im):
+    """RGBA image -> premultiplied BGRA bytes (what UpdateLayeredWindow asks for)."""
+    a = np.asarray(im).astype(np.uint16); al = a[..., 3:4]
+    return np.concatenate([(a[..., :3] * al // 255)[..., ::-1], al], axis=2).astype(np.uint8).tobytes()
+
+
 def render_arrow(s=1.0, ring=0, pal=None):
-    """Orange pointer. ring = 0 (no ring) or 1..12: the click ring, which expands and fades."""
-    fill, edge = pal or (accent_base(), WHITE)
-    im, d = _canvas()
-    k = ARROW_K * s
-    if ring:
-        p = ring / 12.0
-        r = (3 + p * 24) * s * SS
-        d.ellipse([HOT * SS - r, HOT * SS - r, HOT * SS + r, HOT * SS + r],
-                  outline=fill + (int(255 * (1 - p) ** 1.3),), width=max(2, round(2.4 * s * SS)))
-    d.polygon([((HOT + x * k) * SS, (HOT + y * k) * SS) for x, y in ARROW], fill=fill + (255,), outline=edge + (255,), width=max(2, round(1.6 * s * SS)))
-    return _bgra(im)
+    """The pointer (a closed dart, tip at the hotspot). ring = 0 (no click) or 1..12: the click, an expanding ring while the pointer darkens a
+    little and recovers. `pal` = (fill, edge) from palette_for: colour and edge both follow the background."""
+    return _premul(visuals.pointer(SIZE, SIZE, HOT, HOT, s, pal or (accent_base(), WHITE), ring))
 
 
 def render_caret(h, s=1.0, pal=None):
-    """I-beam bar: one line high, with serifs, STEADY (does not blink)."""
-    fill, edge = pal or (accent_base(), WHITE)
-    im, d = _canvas()
-    x, top, bot = HOT * SS, (HOT - h / 2) * SS, (HOT + h / 2) * SS
-    half = max(1.4, 1.5 * s) * SS                     # ~3 px thick at 96 dpi
-    serif = max(3.5, 4.6 * s) * SS
-    for grow, col in ((0.9 * SS, edge + (255,)), (0, fill + (255,))):    # light/dark edge outside, fill inside
-        d.rounded_rectangle([x - half - grow, top - grow, x + half + grow, bot + grow], radius=half, fill=col)
-        for y in (top, bot):
-            d.rounded_rectangle([x - serif - grow, y - half - grow, x + serif + grow, y + half + grow], radius=half, fill=col)
-    return _bgra(im)
+    """The typing bar: a soft capsule as tall as one line, STEADY (does not blink)."""
+    return _premul(visuals.caret(SIZE, SIZE, HOT, HOT, h, s, pal or (accent_base(), WHITE)))
 
 
 def render_note(text, s=1.0, max_w=470):
-    """Notice banner: white text on a dark background with an orange border, wrapped into lines. Returns (premultiplied BGRA bytes, width, height).
-    The font size and the banner size scale with the screen (s)."""
-    from PIL import ImageFont
-    K = 2                                             # text supersampling
-    px = max(12, round(14 * s))
-    try:
-        font = ImageFont.truetype("segoeui.ttf", px * K)
-    except Exception:
-        font = ImageFont.load_default(size=px * K)
-    meas = ImageDraw.Draw(Image.new("L", (1, 1)))
-    lines, cur = [], ""
-    for wd in text.split():
-        trial = (cur + " " + wd).strip()
-        if meas.textlength(trial, font=font) <= max_w * s * K or not cur:
-            cur = trial
-        else:
-            lines.append(cur); cur = wd
-    lines.append(cur)
-    lh = font.getbbox("Ag")[3] + 6 * K * s
-    pad, bar = 12 * K * s, 5 * K * s
-    w = int(max(meas.textlength(l, font=font) for l in lines) + 2 * pad + bar)
-    h = int(len(lines) * lh + 2 * pad)
-    im = Image.new("RGBA", (w, h), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
-    d.rounded_rectangle([0, 0, w - 1, h - 1], radius=10 * K * s, fill=(28, 28, 32, 240), outline=accent_base() + (255,), width=max(2, int(2 * K * s)))
-    d.rounded_rectangle([0, 0, bar + 6 * K * s, h - 1], radius=10 * K * s, fill=accent_base() + (255,))
-    d.rectangle([bar, 2 * K, bar + 6 * K * s, h - 2 * K], fill=(28, 28, 32, 240))
-    for i, line in enumerate(lines):
-        d.text((pad + bar, pad + i * lh), line, fill=WHITE + (255,), font=font)
-    im = im.resize((max(1, w // K), max(1, h // K)), Image.LANCZOS)
-    a = np.asarray(im).astype(np.uint16); alpha = a[..., 3:4]
-    return np.concatenate([(a[..., :3] * alpha // 255)[..., ::-1], alpha], axis=2).astype(np.uint8).tobytes(), im.width, im.height
+    """Notice: [NOTICE] a short title / the whole message in muted lines, translucent, centred drawing with a soft shadow margin.
+    Returns (premultiplied BGRA bytes, width, height)."""
+    from . import brand
+    from .ui_text import T
+    im = visuals.note(T("chip"), brand.text(T("notice_title")), str(text).strip(), s, (accent_base(), WHITE), max_w=min(max_w, 380))
+    return _premul(im), im.width, im.height
 
 
-def render_mark(w, h, label="", s=1.0):
-    """An orange outline drawn AROUND a w x h element (it does not cover it) that follows its shape: a circle for a small, squarish
-    element (icon, check box, round button), a rounded rectangle for the rest. Optional label underneath, to show the user where something
-    is. Returns (premultiplied BGRA bytes, width, height, x offset, y offset of the element inside the drawing)."""
-    from PIL import ImageFont
-    K = 2
-    th = 4 * s                                                # line thickness
-    if max(w, h) <= 40 * s and 0.75 <= w / max(h, 1) <= 1.33:
-        circle, pad, rad = True, 7 * s, 0                     # margin between the element and the outline
-    else:
-        circle, pad, rad = False, 6 * s, min(h / 2 + 6 * s, 14 * s)     # a small control gets a pill, a big panel a softly rounded rectangle
-    m = pad + 3 * s                                           # canvas margin around the element: outline + white halo
-    font = None
-    if label:
-        try:
-            font = ImageFont.truetype("segoeuib.ttf", max(11, round(12 * s)) * K)
-        except Exception:
-            font = ImageFont.load_default(size=max(11, round(12 * s)) * K)
-    meas = ImageDraw.Draw(Image.new("L", (1, 1)))
-    lw = (meas.textlength(label, font=font) / K + 20 * s) if label else 0
-    lh = (font.getbbox("Ag")[3] / K + 12 * s) if label else 0
-    W = int(max(w + 2 * m, lw) + 4); H = int(h + 2 * m + (lh + 8 * s if label else 0) + 4)
-    im = Image.new("RGBA", (W * K, H * K), (0, 0, 0, 0)); d = ImageDraw.Draw(im)
-    ox, oy = (W - (w + 2 * m)) / 2, 2
-    box = [(ox + m - pad) * K, (oy + m - pad) * K, (ox + m + w + pad) * K, (oy + m + h + pad) * K]
-    shape = (lambda bb, **kw: d.ellipse(bb, **kw)) if circle else (lambda bb, **kw: d.rounded_rectangle(bb, radius=rad * K, **kw))
-    g = 1.5 * K * s
-    shape([box[0] - g, box[1] - g, box[2] + g, box[3] + g], outline=WHITE + (230,), width=int((th + 3 * s) * K))
-    shape(box, outline=accent_base() + (255,), width=int(th * K))
-    # a small "x" badge on the outline: it tells the user a click there makes it go away (any click inside the outline does)
-    if circle:
-        bx, by = box[2] - 0.15 * (box[2] - box[0]), box[1] + 0.15 * (box[3] - box[1])
-    else:
-        bx, by = box[2] - 6 * s * K, box[1] + 6 * s * K
-    br = 9 * s * K
-    d.ellipse([bx - br, by - br, bx + br, by + br], fill=accent_base() + (255,), outline=WHITE + (255,), width=int(1.6 * s * K))
-    q = br * 0.42
-    d.line([bx - q, by - q, bx + q, by + q], fill=WHITE + (255,), width=int(2.2 * s * K))
-    d.line([bx - q, by + q, bx + q, by - q], fill=WHITE + (255,), width=int(2.2 * s * K))
-    if label:
-        lx, ly = (W - lw) / 2, oy + m + h + pad + 6.5 * s
-        d.rounded_rectangle([lx * K, ly * K, (lx + lw) * K, (ly + lh) * K], radius=int(lh * K / 2), fill=accent_base() + (255,))
-        d.text(((lx + 10 * s) * K, (ly + 5 * s) * K), label, fill=(20, 20, 24, 255), font=font)
-    im = im.resize((W, H), Image.LANCZOS)
-    a = np.asarray(im).astype(np.uint16); alpha = a[..., 3:4]
-    data = np.concatenate([(a[..., :3] * alpha // 255)[..., ::-1], alpha], axis=2).astype(np.uint8).tobytes()
-    return data, W, H, int(ox + m), int(oy + m)
+def render_mark(w, h, label="", s=1.0, pal=None):
+    """An outline drawn AROUND a w x h element (it does not cover it): a circle for a small squarish element, a rounded rectangle for the rest,
+    with a faint tint inside, a glow outside and an optional label docked on its top edge. Returns (premultiplied BGRA bytes, width, height,
+    x offset, y offset of the element inside the drawing)."""
+    im, ox, oy = visuals.mark(max(1, w), max(1, h), label, s, pal or (accent_base(), WHITE))
+    return _premul(im), im.width, im.height, ox, oy
+
 
 def _region(owner, rel):
     """Grayscale picture of the INSIDE of the marked element, taken from the WINDOW's own pixels (PrintWindow): it is right even if
@@ -365,10 +290,10 @@ class ClaudeCursor:
         self._ensure(); self.q.put(("caret", int(x), int(y), int(h), float(scale), int(owner), ev))
         return ev
 
-    def note(self, text, x, y, hold=10.0, scale=1.0, owner=0):
-        """Notice banner for the user, centred on x with its top edge at y. Lasts `hold` seconds."""
+    def note(self, text, x, y, hold=10.0, scale=1.0, owner=0, vcenter=False):
+        """Notice for the user, centred on x with its top edge at y (vcenter: centred on y too). Lasts `hold` seconds."""
         from . import brand
-        self._ensure(); self.q.put(("note", brand.text(str(text)), int(x), int(y), float(hold), float(scale), int(owner)))
+        self._ensure(); self.q.put(("note", brand.text(str(text)), int(x), int(y), float(hold), float(scale), int(owner), bool(vcenter)))
 
     def mark(self, rect, label="", hold=10.0, scale=1.0, owner=0):
         """Draw an orange outline (circle or rounded rectangle) around rect = (left, top, right, bottom) on screen, with an optional label, for `hold` seconds: to SHOW the
@@ -549,9 +474,9 @@ class ClaudeCursor:
                         C["t_cmd"] = now; C["close_at"] = None
                         if P["on"]: P["close_at"] = max(now, P.get("t_cmd", 0.0) + LINGER)
                     elif cmd[0] == "note":
-                        _, text, x, y, hold, s, own = cmd
+                        _, text, x, y, hold, s, own, vc = cmd
                         data, nw, nh = render_note(text, s)
-                        N.update(on=True, owner=own, until=now + hold, data=(data, nw, nh, x - nw // 2, y), closing=False, dirty=True, a=0.0)
+                        N.update(on=True, owner=own, until=now + hold, data=(data, nw, nh, x - nw // 2, y - (nh // 2 if vc else 0)), closing=False, dirty=True, a=0.0)
                         wins["note"].set_owner(own); N["org"] = origin(own) if own else None
                     elif cmd[0] == "mark":
                         _, (l, t, r, b), label, hold, s, own, M_token = cmd
@@ -593,7 +518,8 @@ class ClaudeCursor:
                 hide_now = should_hide(mode(), alive, iconic, vis, on_user)
                 if hide_now and L.get("arrived") is not None:              # nobody can see it: the action does not wait for it
                     L["arrived"].set(); L["arrived"] = None
-                want = 0.0 if (hide_now or L["closing"]) else 255.0
+                resting = name == "pointer" and not P["travel"] and not P["ring_t0"] and now - P.get("t_cmd", now) > REST_AFTER
+                want = 0.0 if (hide_now or L["closing"]) else (255.0 * REST_ALPHA if resting else 255.0)
                 step = 255.0 * dt * (caret_speed() if name == "caret" else speed()) / (FADE_IN if want > L["a"] else FADE_OUT)
                 a2 = min(want, L["a"] + step) if want > L["a"] else max(want, L["a"] - step)
                 if a2 != L["a"]:

@@ -5,6 +5,8 @@ from . import envvars
 
 TEXT = {
     "en": {
+        "chip": "NOTICE",
+        "notice_title": "Claude is working in this window",
         "notice": "If you touch this application, Claude will not be able to act on it. Put it back as it was ({w}x{h}) and do not touch it "
                   "any more: when you do, Claude carries on by itself.",
         "wants": "Claude wants to {action}.",
@@ -34,6 +36,8 @@ TEXT = {
         "cats": {},
     },
     "es": {
+        "chip": "AVISO",
+        "notice_title": "Claude está actuando en esta ventana",
         "notice": "Si tocas esta aplicación, Claude no podrá actuar en ella. Déjala como estaba ({w}x{h}) y no la toques más: "
                   "en cuanto lo hagas, Claude sigue solo.",
         "wants": "Claude quiere {action}.",
