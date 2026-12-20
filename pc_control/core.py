@@ -658,6 +658,8 @@ def once(items):
     the outermost is enough, and several would make its name ambiguous. Items come in tree order (a parent before its children)."""
     seen, out = {}, []
     for it in items:
+        if it.rect[2] <= it.rect[0] or it.rect[3] <= it.rect[1]:     # no place on screen (out of view): nothing says it is the same one
+            out.append(it); continue
         kinds = seen.setdefault((it.name, it.rect), set())
         if not (it.kind in kinds or (it.kind == "button" and kinds & {"menuitem"})
                 or (it.kind == "text" and kinds & {"menuitem", "button", "tabitem", "splitbutton", "edit"})):

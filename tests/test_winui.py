@@ -50,6 +50,7 @@ c["menu entry > button > label becomes the menu entry"] = left([("menuitem", "Fi
 c["a box inside the same box is listed once"] = len(left([("edit", "Search", R), ("edit", "Search", R), ("text", "Search", R)])) == 1
 c["a field inside a combo box is kept (it is what gets typed into)"] = len(left([("combobox", "Zoom", R), ("edit", "Zoom", R)])) == 2
 c["a button inside a list row is kept (it may be the only one that presses)"] = len(left([("listitem", "Play", R), ("button", "Play", R)])) == 2
+c["out-of-view rows without a place are all kept"] = len(left([("button", "Delete", (0, 0, 0, 0))] * 3)) == 3
 c["same name somewhere else is another control"] = len(left([("button", "More", R), ("button", "More", R2)])) == 2
 
 bad = [k for k, v in c.items() if not v]
