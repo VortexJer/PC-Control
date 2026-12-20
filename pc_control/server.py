@@ -40,12 +40,7 @@ from .hidden import DESK, reap_orphans
 
 NOTICE_SECONDS = 10.0                 # how long the notice banner lasts, and how long to wait for the user to put the window back as it was
 HOME = envvars.get("HOME") or os.path.join(os.path.expanduser("~"), ".pc-control")
-# The instructions are in the model's context even before it loads any tool: seen live, a small model asked to use the Calculator
-# went straight to PowerShell SendKeys, which takes the user's keyboard.
-INSTRUCTIONS = ("Use these tools for anything in the user's Windows apps and windows (open, read, click, type, save, close). "
-                "Never do that from a shell (SendKeys, AppActivate, Start-Process, UI Automation scripts): it takes the user's "
-                "keyboard and raises windows over their work.")
-mcp = FastMCP("PC-Control", instructions=INSTRUCTIONS)     # this is how it appears in the chat: mcp__PC-Control__look ...
+mcp = FastMCP("PC-Control")           # this is how it appears in the chat: mcp__PC-Control__look ...
 
 # UI Automation (COM) does not allow using an object from another thread: everything that touches UIA on your desktop goes to ONE dedicated thread.
 def _init_main():
