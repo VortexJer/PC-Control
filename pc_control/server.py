@@ -18,6 +18,15 @@ import asyncio, ctypes, ctypes.wintypes as wt, functools, hashlib, inspect, json
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 import typing
 from pydantic import BaseModel, BeforeValidator, Field
+# numpy's OpenBLAS sets aside ~30 MB per CPU core for linear algebra PC-Control never does (500 MB on 16 cores). The variable is
+# read while numpy loads, then put back as it was: the apps open_app launches must not inherit it.
+_blas = os.environ.get("OPENBLAS_NUM_THREADS")
+os.environ["OPENBLAS_NUM_THREADS"] = "1"
+import numpy  # noqa: E402,F401  (first import on purpose)
+if _blas is None:
+    del os.environ["OPENBLAS_NUM_THREADS"]
+else:
+    os.environ["OPENBLAS_NUM_THREADS"] = _blas
 import uiautomation as auto
 import win32gui, win32process
 try:                                              # mcp >= 2
