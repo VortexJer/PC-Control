@@ -11,6 +11,8 @@ c["a drive letter is not a protocol"] = core._asked_app(r'explorer.exe "C:\Users
 
 real = (core._app_pid, core.package_family, core.psutil_name)
 core._app_pid = lambda h: h
+real_gui = core.win32gui
+core.win32gui = type("Gui", (), {"GetClassName": staticmethod(lambda h: "Window")})
 core.package_family = lambda pid: {1: "windows.immersivecontrolpanel_cw5n1h2txyewy", 2: "Microsoft.WindowsCalculator_8wekyb3d8bbwe"}.get(pid, "")
 core.psutil_name = lambda pid: {3: "chrome"}.get(pid, "other")
 try:
@@ -19,6 +21,9 @@ try:
     c["another Store app coming up meanwhile is not"] = not core._is_that_app(2, settings)
     c["a browser coming up meanwhile is not"] = not core._is_that_app(3, settings)
     c["a folder command claims nothing by itself"] = not core._is_that_app(3, r'explorer.exe "C:\Users"')
+    c["another program's new window is not taken for the Store app asked for"] = not core._may_be_asked(3, settings)
+    c["when what was asked cannot be told, a new window still counts"] = core._may_be_asked(3, r'explorer.exe "C:\\Users"')
+
     # the user's own Explorer window coming up during a shell launch is not the app's, although the launcher IS explorer.exe
     win, proc = core.win32gui, core.win32process
 
@@ -41,6 +46,7 @@ try:
         core.win32gui, core.win32process = win, proc
 finally:
     core._app_pid, core.package_family, core.psutil_name = real
+    core.win32gui = real_gui
 
 bad = [k for k, v in c.items() if not v]
 for k, v in c.items():

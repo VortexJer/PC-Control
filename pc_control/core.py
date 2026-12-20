@@ -2523,7 +2523,7 @@ def _open_minimized(command, wait_s, creationflags, focus_guard, env=None):
             win32process.GetWindowThreadProcessId(h)[1] in family
             or (h not in before and win32gui.GetWindowText(h) and win32gui.GetClassName(h) not in SHELL_CLASSES
                 and (win32gui.GetClassName(h) == "ApplicationFrameWindow" and (handoff or early) or handoff and via_shell)
-                and app_window(h))
+                and app_window(h) and (not via_shell or _may_be_asked(h, command)))
             or (via_shell and h not in before and win32gui.GetWindowText(h) and app_window(h) and _is_that_app(h, command))) else None, None)
         for h in mine:
             if h in before or h in found:
@@ -2554,6 +2554,7 @@ def _open_minimized(command, wait_s, creationflags, focus_guard, env=None):
         if via_shell and not found and not reused and time.time() - t0 > SINGLE_INSTANCE_S:
             had = _open_window_of(before, command)
             if had:
+                _watch_window(focus_guard, had)
                 reused[had] = win32gui.GetWindowText(had)[:50]
                 break
         if (any(found.values()) or (reused and p.poll() is not None)) and time.time() - last > 0.6:
@@ -2760,11 +2761,27 @@ def _app_pid(hwnd):
     return found[0] if found else pid
 
 
+def _window_app_id(hwnd):
+    """The AppUserModelID a window declares ("" if none). A Store frame has it also while minimized, when it holds no child of the app."""
+    try:
+        import pythoncom
+        from win32com.propsys import propsys
+        pythoncom.CoInitialize()
+        store = propsys.SHGetPropertyStoreForWindow(hwnd, propsys.IID_IPropertyStore)
+        return str(store.GetValue(propsys.PSGetPropertyKeyFromName("System.AppUserModel.ID")).GetValue() or "")
+    except Exception:
+        return ""
+
+
 def _is_that_app(hwnd, command):
     """The window shows the app this shell command asks for."""
     family, program = _asked_app(command)
     if not family and not program:
         return False
+    if family and win32gui.GetClassName(hwnd) == "ApplicationFrameWindow":
+        declared = _window_app_id(hwnd)
+        if declared:
+            return declared.split("!")[0].lower() == family
     pid = _app_pid(hwnd)
     return bool(family) and package_family(pid).lower() == family or bool(program) and psutil_name(pid) == program
 
@@ -2794,6 +2811,21 @@ def _reused_window(focus_guard, before, fg0, exe, family, via_shell, command):
 
 
 SINGLE_INSTANCE_S = 2.5        # a Store app with no new window by now, and one already open, answered with that one
+
+
+def _may_be_asked(hwnd, command):
+    """For a launch through the shell: any new window when what was asked cannot be told, else only one of that app (another program
+    opening its own window at that moment is not ours)."""
+    return _asked_app(command) == ("", "") or _is_that_app(hwnd, command)
+
+
+def _watch_window(focus_guard, hwnd):
+    """The window open_app answers with was already there: if it brings itself up a moment later, the keyboard is given back."""
+    try:
+        tid, pid = win32process.GetWindowThreadProcessId(hwnd)
+        focus_guard.targets[hwnd] = (tid, pid)
+    except Exception:
+        pass
 
 
 def _open_window_of(before, command):
@@ -2843,7 +2875,8 @@ def open_behind(command, exe, wait_s=15.0, env=None):
                 # the frame unclaimed, so not given back, for ~0.3 s. Only a Store frame, which the stub itself never creates.
                 frame = ((handoff or (store and system_stub and not focus_guard.user_recent()))
                          and win32gui.GetWindowText(h) and app_window(h)
-                         and (store or (home and os.path.dirname(process_path(pid)).lower() == home)))
+                         and (store or (home and os.path.dirname(process_path(pid)).lower() == home))
+                         and (not via_shell or _may_be_asked(h, command)))
                 # the Store app that was asked for, whatever its window class (a WinUI desktop app is not in a frame) and also while
                 # the user is busy: its package says it is that app
                 asked = via_shell and win32gui.GetWindowText(h) and app_window(h) and _is_that_app(h, command)
@@ -2864,6 +2897,7 @@ def open_behind(command, exe, wait_s=15.0, env=None):
             if via_shell and not found and time.time() - t0 > SINGLE_INSTANCE_S:
                 had = _open_window_of(before, command)
                 if had:
+                    _watch_window(focus_guard, had)
                     found[had] = win32gui.GetWindowText(had)[:50]
                     break
             if any(found.values()) and time.time() - last > 0.3:
