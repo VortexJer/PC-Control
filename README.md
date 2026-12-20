@@ -27,7 +27,7 @@ pc-control update
 It keeps your settings, removes what older versions left behind and updates Claude Code and Codex if both are installed. It works with
 sessions open: they keep their version until you open a new session. (Sessions of a version older than 0.8.4.6 are stopped once,
 because Windows cannot replace the launcher they run; they reconnect when used.) The update itself never needs changing: it only
-installs the new release and lets the NEW code configure itself.
+installs the new release and lets the NEW code configure itself. Only releases published on PyPI are installed automatically; there is no fallback to the unsigned `main` branch.
 
 If your version is so old that it has no `update` command, this works from any of them:
 
@@ -432,6 +432,12 @@ definitions and of every answer (needs `pip install tiktoken`), to compare two v
 
 `python tools/input_monitor.py out.log stop.flag` logs focus changes, new windows, the desktop that receives input, mouse clipping and
 capture, so you can check that PC-Control never takes your focus or input.
+
+## Security
+
+PC-Control is a local MCP server: it opens no network port. To report a vulnerability use **Security -> Report a vulnerability** on GitHub
+(private reporting is enabled); please do not open a public issue. See [SECURITY.md](SECURITY.md). `main` rejects force-pushes and Dependabot
+watches the dependencies and the GitHub Actions.
 
 ## License
 
