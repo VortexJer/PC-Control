@@ -2862,7 +2862,7 @@ def _already_open(command):
 
 def _remember_single_instance(command):
     """Only a bare Store app launch: with a file or a settings page to open, launching is what opens it."""
-    if re.search(r'shell:AppsFolder\\[^"]*![^"]*"?$', command):
+    if re.search(r'shell:AppsFolder\\[^"\s]+![^"\s]+"?$', command):   # an app id has no spaces: anything after one is an argument
         SINGLE_INSTANCE.add(command)
 
 

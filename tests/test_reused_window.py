@@ -27,7 +27,7 @@ try:
     looked = core._open_window_of, core._all_windows
     core._open_window_of, core._all_windows = lambda before, command: 0, lambda: set()
     photos = r'explorer.exe "shell:AppsFolder\\Some.Photos_x!App"'
-    for command in (photos, r"explorer.exe ms-settings:about", photos + r' C:\\a.png'):
+    for command in (photos, r"explorer.exe ms-settings:about", photos.replace(chr(34), '') + r' C:\a.png', photos + r' C:\\a.png'):
         core._remember_single_instance(command)
     c["only a bare Store app launch is remembered as single-instance"] = core.SINGLE_INSTANCE == {photos}
     c["a remembered app that is closed is launched again"] = core._already_open(photos) is None
