@@ -348,9 +348,11 @@ def select_cell(cell):
     return BRIDGE.call(job)
 
 
-def _text(d, vm, ac, limit=4000):
+def _text(d, vm, ac, limit=4000, complete=False):
     ti = AccessibleTextInfo()
     if not d.getAccessibleTextInfo(vm, ac, ctypes.byref(ti), 0, 0):
+        return None
+    if complete and (ti.charCount < 0 or ti.charCount > limit):
         return None
     n = max(0, min(ti.charCount, limit))
     if n == 0:
@@ -360,8 +362,16 @@ def _text(d, vm, ac, limit=4000):
         end = min(n, pos + 4000) - 1
         buf = ctypes.create_unicode_buffer(4002)
         if not d.getAccessibleTextRange(vm, ac, pos, end, buf, 4001):
+            if complete:
+                return None
             break
+        if complete and len(buf.value.encode("utf-16-le", "surrogatepass")) // 2 != end - pos + 1:
+            return None
         out.append(buf.value); pos = end + 1
+    if complete:
+        current = AccessibleTextInfo()
+        if not d.getAccessibleTextInfo(vm, ac, ctypes.byref(current), 0, 0) or current.charCount != ti.charCount:
+            return None
     return "".join(out)
 
 
@@ -738,22 +748,34 @@ def select_option(ref, text):
 
 def set_text(ref, text, replace):
     """Write into a Java text field through the bridge (no keys, no focus) and read it back."""
+    if not isinstance(text, str) or "\0" in text:
+        return "did not type: give text without embedded NUL characters"
+
     def job(d):
-        old = _text(d, ref.vm, ref.ac, 10 ** 6) if not replace else ""
-        if old is None and not replace:
-            return None
-        return bool(d.setTextContents(ref.vm, ref.ac, text if replace else old + text))
-    r = BRIDGE.call(job)
-    if r is None:
-        return None
-    if not r:
-        return "did not type: the Java field refused the text (it is read-only, or its toolkit does not allow setting text through accessibility)"
-    now = text_of(ref) or ""
-    norm = lambda s: s.replace("\r", "").replace("\n", "")
-    ok = norm(now).strip() == norm(text).strip() if replace else norm(text).strip() in norm(now)
-    tail = now[-50:]
-    return ("ok (Java setTextContents through the accessibility bridge)" + " | read back: "
-            + ("the field now contains the text" if ok else "WARNING: the field does NOT contain the typed text") + f' ("{tail}")')
+        old = "" if replace else _text(d, ref.vm, ref.ac, 10 ** 6, complete=True)
+        if old is None:
+            return "did not type: the complete Java value could not be read; append would risk deleting unread text"
+        expected = text if replace else old + text
+        try:
+            accepted = d.setTextContents(ref.vm, ref.ac, expected)
+        except Exception:
+            return "unconfirmed: the Java setter raised after being called; check before retrying"
+        if not accepted:
+            return "did not confirm typing: the Java field refused the setter; check before retrying"
+        normalize = lambda value: value.replace("\r\n", "\n").replace("\r", "\n")
+        for attempt in range(5):
+            try:
+                actual = _text(d, ref.vm, ref.ac, 10 ** 6, complete=True)
+                if actual is not None and normalize(actual) == normalize(expected):
+                    return ("ok (Java setTextContents through the accessibility bridge)"
+                            " | read back: the field now contains the text (exact full value)")
+            except Exception:
+                break
+            if attempt < 4:
+                time.sleep(0.03)
+        return "unconfirmed: the Java setter returned but exact full readback did not match; check before retrying"
+
+    return BRIDGE.call(job)
 
 
 # ---------- enabling the bridge for the user (pc-control java enable/disable/status) ----------

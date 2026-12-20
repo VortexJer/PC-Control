@@ -110,6 +110,94 @@ class WriteConfirmationTests(unittest.TestCase):
             self.assertEqual(read.call_count, 3)
             self.assertEqual(sleep.call_count, 2)
 
+    def test_setter_mutation_then_error_never_retries_another_provider(self):
+        from pc_control import core
+        for fails_readback in (False, True):
+            with self.subTest(fails_readback=fails_readback):
+                pattern = SimpleNamespace(Value="seed", IsReadOnly=False, State=0)
+
+                def set_value(value):
+                    pattern.Value = value
+                    if not fails_readback:
+                        raise RuntimeError("provider wrote then disconnected")
+
+                pattern.SetValue = unittest.mock.Mock(side_effect=set_value)
+                legacy = unittest.mock.Mock()
+                control = SimpleNamespace(GetValuePattern=lambda: pattern, GetLegacyIAccessiblePattern=legacy)
+                with patch.object(core, "_read_back", side_effect=RuntimeError("readback disconnected")):
+                    result = core._set_accessible_text(control, "new", False)
+                self.assertTrue(result.startswith("unconfirmed:"), result)
+                self.assertEqual(pattern.Value, "seednew")
+                pattern.SetValue.assert_called_once_with("seednew")
+                legacy.assert_not_called()
+
+    def test_java_requires_exact_append_replace_empty_and_unicode(self):
+        from pc_control import java
+        cases = (
+            ("seed", "seed", False, "seed", False),
+            ("seed", " ", False, "seed", False),
+            ("old", "a\nb", True, "ab", False),
+            ("old", "new", True, " new ", False),
+            ("seed", " α🙂", False, "seed α🙂", True),
+            ("seed", "", True, "", True),
+            ("old", "a\nb", True, "a\r\nb", True),
+            (None, "new", False, None, False),
+        )
+        ref = SimpleNamespace(vm=1, ac=2)
+        for old, text, replace, actual, confirmed in cases:
+            with self.subTest(old=old, text=text, replace=replace, actual=actual):
+                dll = SimpleNamespace(setTextContents=unittest.mock.Mock(return_value=True))
+                reads = [actual] * 5 if replace else [old] + [actual] * 5
+                with patch.object(java.BRIDGE, "call", side_effect=lambda job: job(dll)), \
+                     patch.object(java, "_text", side_effect=reads), patch.object(java.time, "sleep"):
+                    result = java.set_text(ref, text, replace)
+                self.assertEqual(result.startswith("ok"), confirmed, result)
+                if old is None and not replace:
+                    dll.setTextContents.assert_not_called()
+                else:
+                    dll.setTextContents.assert_called_once_with(1, 2, text if replace else old + text)
+
+    def test_java_rejected_exception_and_bad_text_are_definitive(self):
+        from pc_control import java
+        ref = SimpleNamespace(vm=1, ac=2)
+        for side_effect in (None, RuntimeError("written then disconnected")):
+            dll = SimpleNamespace(setTextContents=unittest.mock.Mock(return_value=False, side_effect=side_effect))
+            with patch.object(java.BRIDGE, "call", side_effect=lambda job: job(dll)), \
+                 patch.object(java, "_text", return_value="seed"):
+                result = java.set_text(ref, "new", False)
+            self.assertFalse(result.startswith("ok"), result)
+            dll.setTextContents.assert_called_once()
+        with patch.object(java.BRIDGE, "call") as bridge:
+            for text in (None, 42, "new\0tail"):
+                self.assertTrue(java.set_text(ref, text, True).startswith("did not type"))
+            bridge.assert_not_called()
+
+    def test_java_complete_reads_fail_on_partial_ranges_limit_or_document_change(self):
+        from pc_control import java
+        for count, fails, short, changes, expected in (
+            (0, False, False, False, ""),
+            (5, False, False, False, "abcde"),
+            (5, True, False, False, None),
+            (5, False, True, False, None),
+            (1000001, False, False, False, None),
+            (-1, False, False, False, None),
+            (5, False, False, True, None),
+        ):
+            with self.subTest(count=count, fails=fails, short=short, changes=changes):
+                info_reads = []
+
+                def info(vm, ac, pointer, x, y):
+                    pointer._obj.charCount = count + bool(info_reads and changes)
+                    info_reads.append(True)
+                    return True
+
+                def read(vm, ac, start, end, buffer, length):
+                    buffer.value = "abc" if short else "abcde"
+                    return not fails
+
+                dll = SimpleNamespace(getAccessibleTextInfo=info, getAccessibleTextRange=read)
+                self.assertEqual(java._text(dll, 1, 2, 10 ** 6, complete=True), expected)
+
 
 if __name__ == "__main__":
     result = unittest.TextTestRunner().run(unittest.defaultTestLoader.loadTestsFromTestCase(WriteConfirmationTests))

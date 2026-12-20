@@ -2094,6 +2094,8 @@ def _typing_busy(hwnd, ctrl=None, native=0):
 def _set_accessible_text(ctrl, text, replace):
     """Try only value setters; never focus a field to route keyboard messages to it."""
     for getter in ("GetValuePattern", "GetLegacyIAccessiblePattern"):
+        called = False
+        method = "UI Automation " + ("LegacyIAccessible.SetValue" if "Legacy" in getter else "SetValue")
         try:
             pat = getattr(ctrl, getter)()
             if not pat or getattr(pat, "IsReadOnly", False) or getattr(pat, "State", 0) & (0x40 | 0x20000000):
@@ -2102,9 +2104,9 @@ def _set_accessible_text(ctrl, text, replace):
             if old is None and not replace:
                 continue                # unknown old content must not be erased by an append
             value = text if replace else str(old) + text
+            called = True
             if pat.SetValue(value) is False:
-                continue
-            method = "UI Automation " + ("LegacyIAccessible.SetValue" if "Legacy" in getter else "SetValue")
+                return "did not type: " + method + " rejected the value; unconfirmed: check before retrying"
             back = _read_back(ctrl, text, replace, expected=value)
             if not back:
                 return "unconfirmed: " + method + " returned but the field value cannot be read; check before retrying"
@@ -2112,6 +2114,8 @@ def _set_accessible_text(ctrl, text, replace):
                 return "unconfirmed: " + method + back
             return "ok (" + method + ")" + back
         except Exception:
+            if called:
+                return "unconfirmed: " + method + " raised after the setter was called; check before retrying"
             continue
     return None
 

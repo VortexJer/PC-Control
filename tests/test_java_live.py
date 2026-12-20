@@ -7,6 +7,9 @@ sys.stdout.reconfigure(encoding="utf-8")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 import win32api, win32gui
+sys.path.insert(0, os.path.join(ROOT, "tools"))
+from input_watch import InputWatch
+from PIL import Image
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from pc_control import core, java
@@ -47,6 +50,12 @@ async def run(s):
     out["look"] = await call(s, "look", window=hw)
     i = ids(out["look"][1])
     out["type"] = await call(s, "type", window=hw, target=i.get("Nombre del cliente", "0"), text="Ana Pérez")
+    if str(hw).isdigit() and win32gui.IsWindow(int(hw)):
+        image = core.grab(int(hw), win32gui.GetWindowRect(int(hw)))
+        if image is not None:
+            capture = Image.fromarray(image[:, :, ::-1])
+            capture.thumbnail((700, 500))
+            capture.save(os.path.join(tempfile.gettempdir(), "pcc-java-round3.png"))
     out["click"] = await call(s, "click", window=hw, target="Saludar")
     out["check"] = await call(s, "click", window=hw, target="Acepto las condiciones")
     out["combo"] = await call(s, "type", window=hw, target="Color favorito", text="Verde")
@@ -73,7 +82,8 @@ async def main():
             await s.initialize()
             return await run(s)
 
-out = asyncio.run(main())
+with InputWatch() as watch:
+    out = asyncio.run(main())
 for k in ("open", "look", "type", "click", "check", "combo", "menu", "enter", "tab", "find"):
     print(f"   {k}: {out[k][1][:230]!r}")
 evs = events()
@@ -94,6 +104,8 @@ user = core._input_tick() != tick0
 c["the user's foreground window was never taken (or the user changed it themselves)"] = win32gui.GetForegroundWindow() == fg0 or user
 c["the user's mouse never moved (or the user moved it)"] = win32api.GetCursorPos() == cur0 or user
 c["no loop guard or false success in the run"] = not any("REPEATED FAILURE" in v[1] for k, v in out.items() if isinstance(v, tuple))
+c["the Java app never transiently took the foreground"] = not any(
+    event == 3 and str(hwnd) == str(out["hw"]) for event, hwnd, _ in watch.events)
 
 bad = [k for k, v in c.items() if not v]
 for k, v in c.items():

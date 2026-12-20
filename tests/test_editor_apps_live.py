@@ -16,6 +16,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 sys.stdout.reconfigure(encoding="utf-8")
 import win32gui
 import win32process
+import win32api
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from PIL import Image
@@ -23,7 +24,7 @@ from input_watch import InputWatch
 from pc_control import core, focus, msaa
 
 
-async def probe(app, program, inspect_only, target_point=None, batch_uncertain=False):
+async def probe(app, program, inspect_only, target_point=None, batch_uncertain=False, expect_refusal=False):
     named, threads = focus.snapshot(program.stem)
     if named:
         raise RuntimeError(f"{app} already runs: {sorted(named)}; existing application was not touched")
@@ -31,6 +32,8 @@ async def probe(app, program, inspect_only, target_point=None, batch_uncertain=F
     before_windows = set(core.top_windows())
     owned_pids = set()
     fg0 = win32gui.GetForegroundWindow()
+    cursor0 = win32api.GetCursorPos()
+    input0 = core._input_tick()
     with tempfile.TemporaryDirectory(prefix=f"pcc-{app}-") as tmp:
         base = Path(tmp)
         document = base / ("pcc-probe.tex" if app == "texworks" else "pcc-probe.txt")
@@ -44,6 +47,7 @@ async def probe(app, program, inspect_only, target_point=None, batch_uncertain=F
             settings.write_text(json.dumps({"editor.accessibilitySupport": "on", "window.restoreWindows": "none",
                                              "workbench.startupEditor": "none", "telemetry.telemetryLevel": "off",
                                              "update.mode": "none", "extensions.autoUpdate": False,
+                                             "security.workspace.trust.enabled": False,
                                              "chat.disableAIFeatures": True}), encoding="utf-8")
             args += ["--new-window", "--disable-extensions", "--user-data-dir", str(base / "profile"),
                      "--extensions-dir", str(base / "extensions"), str(document)]
@@ -96,6 +100,10 @@ async def probe(app, program, inspect_only, target_point=None, batch_uncertain=F
                         if batch_uncertain:
                             await asyncio.sleep(2)
                         looked = await call("look", window=str(hwnd))
+                        if app == "r":
+                            ready = await call("look", window=str(hwnd), find="R version", wait=8)
+                            if "NOT found" in ready:
+                                raise AssertionError("the disposable R console did not finish starting")
                         if app == "pycharm" and "Import Settings" in looked and "Skip Import" in looked:
                             print("BOOTSTRAP", await call("click", window=str(hwnd), target="Skip Import"))
                             await asyncio.sleep(1)
@@ -121,10 +129,14 @@ async def probe(app, program, inspect_only, target_point=None, batch_uncertain=F
                         found = await call("look", window=str(hwnd),
                                            find="PCC-SEED-ROUND2|editor|text|content|TWApp.TeXDocumentWindow.ce|R Console|"
                                                 + document.name)
-                        candidates = re.findall(
+                        candidates = list(dict.fromkeys(re.findall(
                             r"^\[?(\d+):\s*(.*?)\]?\s+\((edit|document|combobox)(?:, [^)]*)?\)$",
-                            found, re.MULTILINE)
+                            found, re.MULTILINE)))
                         print("NATIVE CLASS", win32gui.GetClassName(hwnd))
+                        children = []
+                        win32gui.EnumChildWindows(hwnd, lambda child, _: children.append(
+                            (child, win32gui.GetClassName(child), win32gui.GetWindowText(child)[:60])), None)
+                        print("NATIVE CHILDREN", children[:15])
                         print("LOOK", looked[:1600])
                         print("FIND", found[:1200])
                         print("DOCUMENT CANDIDATES", candidates)
@@ -138,6 +150,8 @@ async def probe(app, program, inspect_only, target_point=None, batch_uncertain=F
                             capture.save(path)
                             print("CAPTURE", path)
                         if inspect_only:
+                            assert win32gui.GetForegroundWindow() == fg0, "inspection changed the foreground"
+                            assert not any(event == 3 and window == hwnd for event, window, _ in watch.events)
                             print(f"{app} inspection complete; no write attempted")
                             return
                         if app != "r" and document.name not in win32gui.GetWindowText(hwnd):
@@ -164,6 +178,42 @@ async def probe(app, program, inspect_only, target_point=None, batch_uncertain=F
                             return
                         choices = [(key, name) for key, name, kind in candidates if kind in ("edit", "document")
                                    and not re.search(r"search|find|buscar|chat|terminal", name, re.I)]
+                        if expect_refusal:
+                            if app == "r" and not choices:
+                                console = re.findall(r"\[(\d+):R Console\]", found)
+                                choices = [(console[0], "R Console")] if len(console) == 1 else []
+                            if len(choices) != 1:
+                                raise AssertionError(f"refusal probe needs one disposable accessible target: {choices}")
+                            read_target = {} if app == "r" else {"target": choices[0][0]}
+                            before = await call("read", window=str(hwnd), length=12000, **read_target)
+                            result = await call("steps", window=str(hwnd), todo=[
+                                {"do": "type", "target": choices[0][0], "text": "PCC-WRITTEN-ROUND3"},
+                                {"do": "key", "name": "enter"},
+                            ])
+                            print("REFUSAL", result[:900])
+                            assert "STOPPED" in result and "2. key" not in result, result
+                            assert not result.startswith("ok"), result
+                            after = await call("read", window=str(hwnd), length=12000, **read_target)
+                            before_body = before.split("\n", 1)[-1]
+                            after_body = after.split("\n", 1)[-1]
+                            if app == "vscode":
+                                # The document root also includes asynchronous status-bar counters, not just editor content.
+                                seed_lines = lambda body: [line for line in body.splitlines() if "PCC-SEED-ROUND2" in line]
+                                assert seed_lines(before_body) == seed_lines(after_body) == ["PCC-SEED-ROUND2"]
+                                assert "PCC-WRITTEN" not in after_body, "the refused marker reached the document"
+                            else:
+                                assert before_body == after_body, "refused document readback differs"
+                            assert document.read_text(encoding="utf-8") == "PCC-SEED-ROUND2\n"
+                            foreground = win32gui.GetForegroundWindow()
+                            observed = [(window, stamp) for event, window, stamp in watch.events if event == 3]
+                            assert foreground == fg0 or core._input_tick() != input0, (
+                                "foreground changed without new user input", fg0, foreground, observed)
+                            assert not any(window == hwnd for window, _ in observed), (
+                                "the disposable editor transiently took the foreground", hwnd, observed)
+                            if core._input_tick() == input0:
+                                assert win32api.GetCursorPos() == cursor0, "the probe moved the physical mouse"
+                            print(f"{app} refusal live verification passed")
+                            return
                         point_target = False
                         if len(choices) == 1 and not target_point:
                             target = choices[0][0]
@@ -228,6 +278,8 @@ async def probe(app, program, inspect_only, target_point=None, batch_uncertain=F
                             assert marker in document.read_text(encoding="utf-8"), "the saved document did not confirm the editor model"
                         assert win32gui.GetForegroundWindow() == fg0, "the application retained keyboard focus"
                         assert not any(event == 3 and window == hwnd for event, window, _ in watch.events)
+                        if core._input_tick() == input0:
+                            assert win32api.GetCursorPos() == cursor0, "the probe moved the physical mouse"
                         print(f"{app} editor live verification passed")
         finally:
             children, _ = focus.snapshot("", tuple(owned_pids)) if owned_pids else (set(), {})
@@ -246,9 +298,11 @@ if __name__ == "__main__":
     parser.add_argument("--inspect", action="store_true")
     parser.add_argument("--point", help="Native image point picked from an inspected disposable document; never selects a backend")
     parser.add_argument("--batch-uncertain", action="store_true")
+    parser.add_argument("--expect-refusal", action="store_true")
     arguments = parser.parse_args()
     if not arguments.program.is_file():
         parser.error("--program must be an existing executable")
     if arguments.batch_uncertain and arguments.app != "vscode":
         parser.error("--batch-uncertain requires --app vscode")
-    asyncio.run(probe(arguments.app, arguments.program, arguments.inspect, arguments.point, arguments.batch_uncertain))
+    asyncio.run(probe(arguments.app, arguments.program, arguments.inspect, arguments.point,
+                      arguments.batch_uncertain, arguments.expect_refusal))
