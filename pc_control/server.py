@@ -40,7 +40,12 @@ from .hidden import DESK, reap_orphans
 
 NOTICE_SECONDS = 10.0                 # how long the notice banner lasts, and how long to wait for the user to put the window back as it was
 HOME = envvars.get("HOME") or os.path.join(os.path.expanduser("~"), ".pc-control")
-mcp = FastMCP("PC-Control")           # this is how it appears in the chat: mcp__PC-Control__look ...
+# The instructions are in the model's context even before it loads any tool: seen live, a small model asked to use the Calculator
+# went straight to PowerShell SendKeys, which takes the user's keyboard.
+INSTRUCTIONS = ("Use these tools for anything in the user's Windows apps and windows (open, read, click, type, save, close). "
+                "Never do that from a shell (SendKeys, AppActivate, Start-Process, UI Automation scripts): it takes the user's "
+                "keyboard and raises windows over their work.")
+mcp = FastMCP("PC-Control", instructions=INSTRUCTIONS)     # this is how it appears in the chat: mcp__PC-Control__look ...
 
 # UI Automation (COM) does not allow using an object from another thread: everything that touches UIA on your desktop goes to ONE dedicated thread.
 def _init_main():
@@ -140,7 +145,7 @@ async def _ask_user(ctx, e, tool_name, args):
                 raise ToolError(f"{e.question} The question was NOT shown to the user (a Claude Code permission rule skips it), so it is not "
                                 f"executed. Tell the user to remove that rule with /permissions (the PC-Control one) and repeat the call.")
             return True                                 # a plain yes is for THIS call only, in every mode ("don't ask again" remembers the window)
-        perm.mark("pending", s, e.detail or e.question)
+        perm.mark("pending", s, e.detail or "=" + _shown_question(e, tool_name, args))     # "=": a whole sentence, shown as it is
         raise ToolError(f"{e.question} It needs the USER's permission and they cannot be asked from here. Repeat EXACTLY the same "
                         f"call: Claude Code will show the user a permission question; if they say no, it is not executed and you must not insist. "
                         f"(If no question appears for them, the hook is missing: they should run `pc-control install`.)")
@@ -1864,6 +1869,11 @@ def open_app(command: str, behind: bool = False, hidden: bool = False, confirm: 
             where = "behind the user's windows, not minimized (a minimized app may hide its content), with its button in the taskbar"
         else:
             r = core.open_minimized(resolved, env=env); where = "minimized, with its button in the taskbar"
+            frames = [w["hwnd"] for w in r["windows"] if core.is_store_frame(w["hwnd"])]
+            for h in frames:                                  # a minimized Store app is suspended: nothing in it can be read or clicked
+                core.show_behind(h)
+            if frames:
+                where = "behind the user's windows (a Store app is suspended while minimized), with its button in the taskbar"
     except FileNotFoundError:
         near = apps.suggestions(command)
         raise ToolError(f"no program '{apps.split(command)[0]}' found (not on PATH, in App Paths, the Start menu or the Store apps)"

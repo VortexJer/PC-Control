@@ -105,6 +105,8 @@ def _decide(data):
     if detail:
         PENDING.append((s, tool, None))
         det = detail if isinstance(detail, str) else tool
+        if det.startswith("="):
+            return det[1:]
         return T("sensitive", what_action=det, what=what)
     return None
 

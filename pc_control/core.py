@@ -2586,6 +2586,19 @@ def _open_minimized(command, wait_s, creationflags, focus_guard, env=None):
             "minimizada_de_origen": honored, "foco_intacto": win32gui.GetForegroundWindow() == fg0, "reused": list(reused), "note": note}
 
 
+def is_store_frame(h):
+    return win32gui.IsWindow(h) and win32gui.GetClassName(h) == "ApplicationFrameWindow"
+
+
+def show_behind(hwnd, wait_s=1.0):
+    """A minimized window shown again UNDER every other window, without activating it (it is put at the bottom before restoring)."""
+    win32gui.SetWindowPos(hwnd, win32con.HWND_BOTTOM, 0, 0, 0, 0, win32con.SWP_NOMOVE | win32con.SWP_NOSIZE | win32con.SWP_NOACTIVATE)
+    ctypes.windll.user32.ShowWindowAsync(hwnd, win32con.SW_SHOWNOACTIVATE)
+    end = time.time() + wait_s
+    while win32gui.IsIconic(hwnd) and time.time() < end:
+        time.sleep(0.02)
+
+
 def app_window(h):
     """A real app window (it has a frame or a taskbar button), not a helper: XAML 'PopupHost', tool windows, tooltips, drop shadows.
     Seen live: opening Settings produced a new 'PopupHost' window that was taken for the app."""

@@ -49,7 +49,7 @@ MD_START, MD_END = "<!-- pc-control:begin (managed by the pc-control package) --
 
 SKILL = f"""---
 name: pc-control
-description: Use when the user asks you to see, read or operate an app or window on their Windows PC (Word, File Explorer, Paint...), or asks how to use the app they have open. Controls apps without bringing them to the front and without moving the user's mouse or keyboard.
+description: Use when the user asks you to see, read or operate an app or window on their Windows PC (Word, File Explorer, Paint...), or asks how to use the app they have open. Controls apps without bringing them to the front and without moving the user's mouse or keyboard. Use it instead of PowerShell or SendKeys scripts, which take the user's keyboard.
 ---
 {MARKER}
 
@@ -130,7 +130,7 @@ MD_BLOCK = f"""{MD_START}
 # PC-Control
 - **pc-control** (`~/.claude/skills/pc-control/SKILL.md`) - see, read and operate Windows apps and windows (Word, File Explorer, Paint...)
   without taking focus or moving the user's mouse. When the user asks to look at, read or operate an app or window on their PC, or how to
-  use the app they have open, use the installed pc-control skill first.
+  use the app they have open, use the installed pc-control skill first. Never drive an app from a shell (SendKeys, AppActivate...).
 {MD_END}
 """
 
