@@ -492,10 +492,7 @@ def update(stop_servers=False):
                            capture_output=True, text=True)
         if q.returncode == 0:
             log.append(_t("latest release installed from PyPI", "última versión instalada desde PyPI"))
-        else:
-            q = subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--upgrade", REPO_ZIP], capture_output=True, text=True)
-            log.append(_t("PyPI unavailable: latest code installed from GitHub",
-                          "PyPI no disponible: código más reciente instalado desde GitHub"))
+        # No fallback to the unsigned main.zip of GitHub: only published releases are installed automatically.
     if q.returncode != 0:
         raise RuntimeError(_t("pip failed: {detail}", "pip falló: {detail}",
                               detail=(q.stdout + q.stderr).strip()[-300:]))
