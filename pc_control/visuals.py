@@ -152,7 +152,7 @@ def note(chip, title, detail, s, pal, max_w=380, detail_lines=3):
 # ---------------------------------------------------------------- outline: tinted fill + thin ring + glow outside, optional docked label
 def mark(w, h, label, s, pal):
     """Returns (RGBA, ox, oy): ox, oy = where the element's top-left corner sits inside the drawing."""
-    a = colours(pal); f = font(11.5 * s)
+    a = colours(pal); s *= 0.8; f = font(11.5 * s)       # the outline and its label: 20 % smaller than first approved
     pad, m, th = 7 * s, 26 * s, int(22 * s)
     tw = int(tlen(label, f) + 22 * s) if label else 0
     W = int(max(w + 2 * (pad + m), tw + 2 * m)); H = int(h + 2 * (pad + m) + th)

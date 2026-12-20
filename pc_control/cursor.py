@@ -187,7 +187,7 @@ def render_note(text, s=1.0, max_w=470):
     Returns (premultiplied BGRA bytes, width, height)."""
     from . import brand
     from .ui_text import T
-    im = visuals.note(T("chip"), brand.text(T("notice_title")), str(text).strip(), s, (accent_base(), WHITE), max_w=min(max_w, 380))
+    im = visuals.note(T("chip"), brand.text(T("notice_title")), str(text).strip(), s * 0.82, (accent_base(), WHITE), max_w=min(max_w, 380))
     return _premul(im), im.width, im.height
 
 
