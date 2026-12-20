@@ -1052,6 +1052,8 @@ def look(window: str, mode: str = "auto", find: str = "", wait: float = 0, confi
         head = f"{r['mode']} {r.get('tokens', 0)}tok | {r['why']}" + (f" | blind {r['blind']}" if "blind" in r else "") + advice
         if office.is_excel(hwnd):                          # the grid is not in the UI tree: say how to reach the cells
             head += "\n" + office.summary(hwnd)
+        elif office.is_powerpoint(hwnd):                   # the slide canvas publishes no field either
+            head += "\n" + office.powerpoint_summary(hwnd)
         if core.is_taskbar(hwnd):
             from . import audio
             try:
@@ -1208,7 +1210,7 @@ def _screen_target(hwnd, target):
 
 @tool
 def type(window: str, target: str = "", text: str = "", replace: bool = False, confirm: bool = False) -> str:
-    """Type into an element (id or name from look(); appends, replace=true replaces). target optional with ONE text field, in terminals; x,y = text area there. Drop-down/list: selects the entry. Excel: a cell (B3). Word: at Claude's own point."""
+    """Type into an element (id or name from look(); appends, replace=true replaces). target optional with ONE text field, in terminals; x,y = text area there. Drop-down/list: selects the entry. Excel: a cell (B3). PowerPoint: "slide 2:title". Word: at Claude's own point."""
     if not text and not replace:
         raise ToolError("nothing to type: give text (an empty text only with replace=true, to clear a field)")
 
@@ -1231,6 +1233,10 @@ def type(window: str, target: str = "", text: str = "", replace: bool = False, c
         if office.is_excel(hwnd) and office.is_cell(target):  # Excel: a cell by address (B3, Sheet2!A1), never the user's selection
             policy.check_type(policy.mode(), str(target), False)
             return _act(hwnd, hidden, lambda: office.write(hwnd, str(target), text) or "did not type: this Excel window exposes no workbook")
+        if office.is_powerpoint(hwnd) and office.is_slide_target(target):   # a box of a slide by address, never the selection
+            policy.check_type(policy.mode(), str(target), False)
+            return _act(hwnd, hidden, lambda: office.powerpoint_write(hwnd, str(target), text, replace)
+                        or "did not type: this PowerPoint window exposes no presentation")
         if win32gui.GetClassName(hwnd) == "SALFRAME" and (not str(target).strip() or office.is_cell(target)):
             # LibreOffice: through UNO (keys reach it only with the system focus): the document at Claude's point, Calc's cell
             from . import libreoffice

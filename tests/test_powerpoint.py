@@ -37,6 +37,18 @@ try:
     print(out)
     ok = all(k in out for k in ("PowerPoint presentation (COM)", "--- slide 1 ---", "Quarterly review", "Sales up 12%", "(notes) Mention the new market",
                                 "--- slide 2 ---", "Next steps", "Owner", "Q3"))
+    def write():
+        w = lambda t, x, **k: office.powerpoint_write(hw, t, x, **k)
+        res = [w("slide 1:title", " 2026"), w("slide 1:body", "Sales up 14%", replace=True), w("slide 1:notes", "Short", replace=True),
+               w("slide 2:3(1,2)", "Name"), w("diapositiva 2: title", "Plan", replace=True)]
+        bad = [w("slide 9:title", "x"), w("slide 1:nothing", "x"), w("slide 2:title(1,1)", "x")]
+        return res, bad, office.powerpoint_summary(hw)
+    res, bad, summ = R(write)
+    print(res, bad, summ, sep="\n")
+    after = R(lambda: actions.read_text(str(hw), None, 0, 4000))
+    print(after)
+    ok = ok and all(r.startswith("ok") for r in res) and all(r.startswith("did not") for r in bad) and "slide" in summ and all(
+        k in after for k in ("Quarterly review 2026", "Sales up 14%", "(notes) Short", "Owner\tName", "Plan"))
 finally:
     DESK.close()
 print("powerpoint verification " + ("passed" if ok else "FAILED"))

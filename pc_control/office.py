@@ -160,6 +160,14 @@ def save(hwnd):
             return "did not save: this document was never saved, so it has no name yet; the user must choose where (File > Save as)"
         word.call(doc.Save)
         return f"ok (Word document saved through COM: {_disk(word.call(lambda: doc.FullName))})"
+    if cls == "PPTFrameClass":
+        pres = _presentation(hwnd)
+        if pres is None:
+            return None
+        if not word.call(lambda: pres.Path):
+            return "did not save: this presentation was never saved, so it has no name yet; the user must choose where (File > Save as)"
+        word.call(pres.Save)
+        return f"ok (PowerPoint presentation saved through COM: {_disk(word.call(lambda: pres.FullName))})"
     return None
 
 
@@ -212,6 +220,109 @@ def powerpoint_text(hwnd):
         except Exception:
             pass
     return "\n".join(out)
+
+
+SLIDE = re.compile(r"^\s*(?:slide|diapositiva)\s*(\d+)\s*[:/]\s*(.+?)\s*(?:\((\d+)\s*,\s*(\d+)\))?\s*$", re.I)
+# PpPlaceholderType: the two names a person uses for the boxes of a slide
+_PLACEHOLDERS = {"title": (1, 3, 5), "body": (2, 7, 6, 4)}
+
+
+def is_slide_target(target):
+    return bool(SLIDE.match(str(target or "")))
+
+
+def _presentation(hwnd):
+    w = native_window(hwnd, "mdiClass")
+    return word.call(lambda: w.Presentation) if w is not None else None
+
+
+def _kind(shape):
+    try:
+        return word.call(lambda: shape.PlaceholderFormat.Type)
+    except Exception:                                                       # not a placeholder
+        return None
+
+
+def _shape(slide, key):
+    """A shape of the slide by 'title' / 'body', its number or its name. None if there is no such one (or several by that name)."""
+    shapes = [word.call(lambda k=k: slide.Shapes(k)) for k in range(1, word.call(lambda: slide.Shapes.Count) + 1)]
+    k = key.lower()
+    if k == "notes":
+        return word.call(lambda: slide.NotesPage.Shapes.Placeholders(2))
+    named = [s for s in shapes if str(word.call(lambda s=s: s.Name)).lower() == k]
+    if len(named) == 1:
+        return named[0]
+    if k in _PLACEHOLDERS:
+        for kind in _PLACEHOLDERS[k]:
+            found = [s for s in shapes if _kind(s) == kind]
+            if found:
+                return found[0]
+    if k.isdigit() and 1 <= int(k) <= len(shapes):
+        return shapes[int(k) - 1]
+    return None
+
+
+def powerpoint_summary(hwnd):
+    """Lines for look(): the slide on screen, its boxes and how to write them. The slide canvas publishes no text field."""
+    try:
+        w = native_window(hwnd, "mdiClass")
+        pres = word.call(lambda: w.Presentation)
+        total = word.call(lambda: pres.Slides.Count)
+        if not total:
+            return "[PowerPoint: the presentation has no slides yet; add one with the New Slide button]"
+        sl = word.call(lambda: w.View.Slide)
+        boxes = []
+        for k in range(1, min(word.call(lambda: sl.Shapes.Count), 20) + 1):
+            sh = word.call(lambda k=k: sl.Shapes(k))
+            what = ""
+            if word.call(lambda: sh.HasTextFrame):
+                what = str(word.call(lambda: sh.TextFrame.TextRange.Text)).replace("\r", " / ").replace("\x0b", " / ")[:60]
+                what = f" = «{what}»"
+            elif word.call(lambda: sh.HasTable):
+                what = f" (table {word.call(lambda: sh.Table.Rows.Count)}x{word.call(lambda: sh.Table.Columns.Count)})"
+            boxes.append(f"{k} «{word.call(lambda: sh.Name)}»{what}")
+        n = word.call(lambda: sl.SlideIndex)
+        return (f"[PowerPoint: slide {n} of {total} on screen; boxes: {'; '.join(boxes) or 'none'}. "
+                f"type(window, \"slide {n}:title\", text) writes one (title, body, notes, a box number or name; table cell: "
+                f"\"slide {n}:2(1,1)\"); appends unless replace=true]")
+    except Exception:
+        return ""
+
+
+def powerpoint_write(hwnd, target, text, replace=False):
+    """Text into a box of a slide through COM: the user's selection, view and focus stay as they are. Reads it back."""
+    pres = _presentation(hwnd)
+    if pres is None:
+        return None
+    n, key, row, col = SLIDE.match(target).groups()
+    n = int(n)
+    total = word.call(lambda: pres.Slides.Count)
+    if not 1 <= n <= total:
+        return f"did not type: there is no slide {n} (the presentation has {total})"
+    shape = _shape(word.call(lambda: pres.Slides(n)), key)
+    if shape is None:
+        return f"did not type: slide {n} has no single box «{key}»: look(window) lists them"
+    if row:
+        if not word.call(lambda: shape.HasTable):
+            return f"did not type: «{key}» on slide {n} is not a table"
+        table = word.call(lambda: shape.Table)
+        r, c = int(row), int(col)
+        if not (1 <= r <= word.call(lambda: table.Rows.Count) and 1 <= c <= word.call(lambda: table.Columns.Count)):
+            return f"did not type: that table has no cell ({r},{c})"
+        shape = word.call(lambda: table.Cell(r, c).Shape)
+    if not word.call(lambda: shape.HasTextFrame):
+        return f"did not type: «{key}» on slide {n} holds no text"
+    rng = word.call(lambda: shape.TextFrame.TextRange)
+    new = text.replace("\r\n", "\r").replace("\n", "\r")
+    before = "" if replace else str(word.call(lambda: rng.Text))
+    if replace:
+        word.call(setattr, rng, "Text", new)
+    else:
+        word.call(rng.InsertAfter, new)
+    shown = str(word.call(lambda: shape.TextFrame.TextRange.Text))
+    if shown.replace("\x0b", "\r") != (before + new).replace("\x0b", "\r"):
+        return f"did not type as asked: the box now reads «{shown[:80]}» (PowerPoint changed it): look to check"
+    return f"ok (PowerPoint through COM: slide {n} «{key}» now reads «{shown[:80]}»)"
 
 
 def _disk(path):
