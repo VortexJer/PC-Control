@@ -125,6 +125,28 @@ class WriteConfirmationTests(unittest.TestCase):
                 self.assertTrue(result.startswith("ok (UI Automation LegacyIAccessible"), result)
                 self.assertEqual(second.Value, "seednew")
 
+    def test_a_late_provider_never_gets_the_text_twice(self):
+        from pc_control import core
+        field = {"value": "seed"}
+        first = SimpleNamespace(Value="seed", IsReadOnly=False, State=0)        # writes, raises, and still publishes the old value
+
+        def write_then_fail(value):
+            field["value"] = value
+            raise RuntimeError("disconnected")
+
+        class Second:
+            IsReadOnly, State = False, 0
+            Value = property(lambda self: field["value"])
+
+            def SetValue(self, value):
+                field["value"] = value
+
+        first.SetValue = write_then_fail
+        control = SimpleNamespace(GetValuePattern=lambda: first, GetLegacyIAccessiblePattern=Second)
+        with patch.object(core, "field_value", side_effect=lambda *a, **k: field["value"]), patch.object(core.time, "sleep"):
+            core._set_accessible_text(control, "new", False)
+        self.assertEqual(field["value"], "seednew")
+
     def test_setter_mutation_then_error_never_retries_another_provider(self):
         from pc_control import core
         for fails_readback in (False, True):

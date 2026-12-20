@@ -2093,8 +2093,9 @@ def _typing_busy(hwnd, ctrl=None, native=0):
 
 def _set_accessible_text(ctrl, text, replace):
     """Try only value setters; never focus a field to route keyboard messages to it. A second setter is tried only when the first
-    one failed AND the field reads exactly as before: otherwise something may have been written, and writing again could double it."""
-    rejected = None
+    one failed and the field still reads as before, and it writes the SAME full value: a provider that publishes late may have taken
+    the first write after all, and recomputing old+text from it would add the text twice."""
+    rejected, wanted = None, None
     for getter in ("GetValuePattern", "GetLegacyIAccessiblePattern"):
         called, old = False, None
         method = "UI Automation " + ("LegacyIAccessible.SetValue" if "Legacy" in getter else "SetValue")
@@ -2105,8 +2106,8 @@ def _set_accessible_text(ctrl, text, replace):
             old = pat.Value
             if old is None and not replace:
                 continue                # unknown old content must not be erased by an append
-            value = text if replace else str(old) + text
-            called = True
+            value = wanted if wanted is not None else (text if replace else str(old) + text)
+            wanted, called = value, True
             if pat.SetValue(value) is False:
                 rejected = "did not type: " + method + " rejected the value; unconfirmed: check before retrying"
                 if old is not None and pat.Value == old:
@@ -2721,10 +2722,41 @@ def package_family(pid):
         k.CloseHandle(ctypes.c_void_p(h))
 
 
-def _is_that_app(pid, command):
-    """The process is of the Store app this command asks for (shell:AppsFolder\\<family>!<id>)."""
-    fam = package_family(pid)
-    return bool(fam) and (fam + "!").lower() in command.lower()
+def _asked_app(command):
+    """(Store package family, program name) a shell command asks for: shell:AppsFolder\\<family>!<id>, or what Windows says handles
+    its URI (ms-settings: -> the Settings package, https: -> the default browser's program). ("", "") if it cannot be told."""
+    m = re.search(r"shell:appsfolder\\([^\\!\"]+)!", command, re.I)
+    if m:
+        return m.group(1).lower(), ""
+    m = re.search(r"(?:^|[\s\"])([a-z][a-z0-9+.-]+):(?![\\])", command, re.I)      # two letters at least: not a drive
+    if not m:
+        return "", ""
+    def ask(what):
+        buf = ctypes.create_unicode_buffer(520); n = ctypes.wintypes.DWORD(520)
+        ok = ctypes.windll.shlwapi.AssocQueryStringW(0x1000, what, m.group(1), None, buf, ctypes.byref(n))     # ASSOCF_IS_PROTOCOL
+        return buf.value if ok == 0 else ""
+    program = os.path.splitext(os.path.basename(ask(2)))[0].lower()            # ASSOCSTR_EXECUTABLE
+    return ask(21).split("!")[0].lower(), "" if program == "explorer" else program    # ASSOCSTR_APPID
+
+
+def _app_pid(hwnd):
+    """The process whose app a window shows: a Store frame belongs to ApplicationFrameHost, its CoreWindow child to the app."""
+    pid = win32process.GetWindowThreadProcessId(hwnd)[1]
+    if win32gui.GetClassName(hwnd) != "ApplicationFrameWindow":
+        return pid
+    found = []
+    win32gui.EnumChildWindows(hwnd, lambda c, _: found.append(win32process.GetWindowThreadProcessId(c)[1])
+                              if win32gui.GetClassName(c) == "Windows.UI.Core.CoreWindow" else None, None)
+    return found[0] if found else pid
+
+
+def _is_that_app(hwnd, command):
+    """The window shows the app this shell command asks for."""
+    family, program = _asked_app(command)
+    if not family and not program:
+        return False
+    pid = _app_pid(hwnd)
+    return bool(family) and package_family(pid).lower() == family or bool(program) and psutil_name(pid) == program
 
 
 def _reused_window(focus_guard, before, fg0, exe, family, via_shell, command):
@@ -2737,10 +2769,8 @@ def _reused_window(focus_guard, before, fg0, exe, family, via_shell, command):
     try:
         tid, pid = win32process.GetWindowThreadProcessId(fg)
         name = psutil_name(pid)
-        if not (name == exe or (pid in family and not via_shell)
-                or (via_shell and (win32gui.GetClassName(fg) == "ApplicationFrameWindow" or name in CHROMIUM | {"firefox"}
-                                   or _is_that_app(pid, command)))):
-            return 0
+        if not (name == exe or (pid in family and not via_shell) or (via_shell and _is_that_app(fg, command))):
+            return 0                                      # something else came up meanwhile: not ours to move
         focus_guard.targets[fg] = (tid, pid)              # ours from now: give the keyboard back first, then try to hook it
         focus_guard.give_back()
         try:
