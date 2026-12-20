@@ -482,9 +482,9 @@ def row_cells(c, name):
     line instead of repeating the column headers. None if the row holds anything else (buttons, toggles): then it is walked as usual."""
     try:
         kids = c.GetChildren()
+        if not kids or len(kids) > 12 or any(k.ControlTypeName not in ROW_CELLS for k in kids):
+            return None
     except Exception:
-        return None
-    if not kids or len(kids) > 12 or any(k.ControlTypeName not in ROW_CELLS for k in kids):
         return None
     parts = []
     for k in kids:

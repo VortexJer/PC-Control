@@ -791,6 +791,8 @@ def verdict(result, delta):
     if "saved through COM" in result or "menu command «" in result or ("through UI Automation)" in result and ("menu entry «" in result or "pressed «" in result)):
         return "command run by the app itself"
     if "menu entry" in result:
+        if "nothing changed on screen" in delta:
+            return "WARNING: NO VISIBLE EFFECT: the accessibility menu action was not confirmed; check with look"
         return "menu entry pressed through accessibility (the menu closes or opens the submenu: check with look)"
     if "Claude format" in result:
         return "format noted for what Claude types"

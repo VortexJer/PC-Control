@@ -45,6 +45,12 @@ r3 = core.click(str(H), 1)
 c["disabled (greyed out) entry: says so clearly instead of 'no visible effect'"] = "is disabled" in r3 and not cd.log
 c["... and the verdict is NOT EXECUTED"] = server.verdict(r3, "no changes") == "NOT EXECUTED"
 c["the verdict of a pressed entry does not say 'no visible effect' even if the menu closes"] = "NO VISIBLE EFFECT" not in server.verdict(r, "no changes")
+c["a menu Expand returning without changing any pixels is not a confirmed action"] = (
+    "NO VISIBLE EFFECT" in server.verdict(r2, "no changes (nothing changed on screen either)")
+)
+c["a menu that actually changes pixels remains observed"] = (
+    "NO VISIBLE EFFECT" not in server.verdict(r2, "pixels changed at the element")
+)
 # what is NOT a menu entry follows its usual path
 cb = Ctrl(); item(cb, "Press", kind="button")
 core.live_rel = lambda h, it: it.rect
