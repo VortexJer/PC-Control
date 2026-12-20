@@ -24,6 +24,16 @@ try:
     c["another program's new window is not taken for the Store app asked for"] = not core._may_be_asked(3, settings)
     c["when what was asked cannot be told, a new window still counts"] = core._may_be_asked(3, r'explorer.exe "C:\\Users"')
 
+    looked = core._open_window_of, core._all_windows
+    core._open_window_of, core._all_windows = lambda before, command: 0, lambda: set()
+    photos = r'explorer.exe "shell:AppsFolder\\Some.Photos_x!App"'
+    for command in (photos, r"explorer.exe ms-settings:about", photos + r' C:\\a.png'):
+        core._remember_single_instance(command)
+    c["only a bare Store app launch is remembered as single-instance"] = core.SINGLE_INSTANCE == {photos}
+    c["a remembered app that is closed is launched again"] = core._already_open(photos) is None
+    core.SINGLE_INSTANCE.clear()
+    core._open_window_of, core._all_windows = looked
+
     # the user's own Explorer window coming up during a shell launch is not the app's, although the launcher IS explorer.exe
     win, proc = core.win32gui, core.win32process
 

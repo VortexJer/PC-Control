@@ -2441,6 +2441,9 @@ def is_hidden(hwnd):
 
 # ---------- apps opened by PC-Control on your desktop: minimized, with their button in the taskbar ----------
 def open_minimized(command, wait_s=10.0, creationflags=0, env=None):
+    had = _already_open(command)
+    if had:
+        return had
     from .focus import FocusGuard
     exe = os.path.basename(_exe_of(command)).lower().removesuffix(".exe")
     focus_guard = FocusGuard(exe).start()
@@ -2568,6 +2571,8 @@ def _open_minimized(command, wait_s, creationflags, focus_guard, env=None):
                 honored = False
                 soft_minimize(h, fg0, above0.get(h))
         time.sleep(0.05)
+    if reused and not any(found.values()):
+        _remember_single_instance(command)
     own = {pid for pid in family if pid != p.pid or not via_shell}       # the app's OWN processes (never the shared shell ones)
     own = {pid for pid in own if _proc_name(pid) not in SHARED_PROCS}
     for h in getattr(focus_guard, "reclaimed", []):
@@ -2839,10 +2844,35 @@ def _open_window_of(before, command):
     return 0
 
 
+SINGLE_INSTANCE = set()        # launch commands that answered with a window they already had (this process)
+
+
+def _already_open(command):
+    """A Store app seen to keep a single window, launched with nothing to open, and still open: that window is the answer. Launching
+    it again only makes it bring itself up, and Windows may then refuse to hand the keyboard back (seen with Photos)."""
+    if command not in SINGLE_INSTANCE:
+        return None
+    hwnd = _open_window_of(_all_windows(), command)
+    if not hwnd:
+        return None
+    return {"pid": win32process.GetWindowThreadProcessId(hwnd)[1], "pids": [], "windows": [],
+            "minimizada_de_origen": bool(win32gui.IsIconic(hwnd)), "foco_intacto": True, "reused": [hwnd],
+            "note": f"single-instance app, already open in its EXISTING window {hwnd} «{win32gui.GetWindowText(hwnd)[:50]}» (not launched again)"}
+
+
+def _remember_single_instance(command):
+    """Only a bare Store app launch: with a file or a settings page to open, launching is what opens it."""
+    if re.search(r'shell:AppsFolder\\[^"]*![^"]*"?$', command):
+        SINGLE_INSTANCE.add(command)
+
+
 def open_behind(command, exe, wait_s=15.0, env=None):
     """Open an app NOT minimized but behind all the user's windows, without activating it and without drawing it above anything: its button
     is in the taskbar and its window can be read and used (browsers and some apps hide their content while minimized). The focus is never
     taken by us; the window is sent to the back the instant it is created (see _BackOnCreate). Returns as soon as the window is up."""
+    had = _already_open(command)
+    if had:
+        return had
     before = _all_windows(); fg0 = win32gui.GetForegroundWindow()
     si = subprocess.STARTUPINFO(); si.dwFlags |= subprocess.STARTF_USESHOWWINDOW; si.wShowWindow = 4   # SW_SHOWNOACTIVATE
     pids = set()
