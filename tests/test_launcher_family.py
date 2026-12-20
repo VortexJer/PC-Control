@@ -1,11 +1,13 @@
 """A launcher that hands over and exits (git-gui.exe -> wish, sqldeveloper.exe -> java): the focus guard still knows what it
 started is ours. No window is opened."""
+import os
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from pc_control.focus import FocusGuard
+from pc_control.focus import FocusGuard, snapshot
 
 PYTHON = getattr(sys, "_base_executable", sys.executable)          # a venv's python.exe is itself a launcher
 SPAWN = ("import subprocess, sys; print(subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(20)'], "
@@ -24,6 +26,10 @@ def main():
     finally:
         guard.close()
         subprocess.run(["taskkill", "/F", "/PID", str(child)], capture_output=True)
+    named, threads = snapshot(os.path.basename(PYTHON))
+    checks["the process table has this process by name"] = os.getpid() in named
+    checks["... with its parent's children and this very thread"] = (threading.get_native_id() in threads.get(os.getpid(), [])
+                                                                   and os.getpid() in snapshot("?", {os.getppid()})[0])
     for name, ok in checks.items():
         print("OK  " if ok else "FAIL", name)
     if not all(checks.values()):

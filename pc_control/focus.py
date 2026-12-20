@@ -10,29 +10,15 @@ import os
 from pathlib import Path
 import platform
 import secrets
+import struct
 import subprocess
 import threading
 import time
 
 
-class ProcessEntry(ctypes.Structure):
-    _fields_ = [("dwSize", W.DWORD), ("cntUsage", W.DWORD), ("pid", W.DWORD),
-                ("heap", ctypes.c_size_t), ("module", W.DWORD), ("threads", W.DWORD),
-                ("parent", W.DWORD), ("priority", W.LONG), ("flags", W.DWORD), ("exe", W.WCHAR * 260)]
-
-
-class ThreadEntry(ctypes.Structure):
-    _fields_ = [("dwSize", W.DWORD), ("usage", W.DWORD), ("tid", W.DWORD), ("pid", W.DWORD),
-                ("priority", W.LONG), ("delta", W.LONG), ("flags", W.DWORD)]
-
-
 def kernel():
     k = ctypes.WinDLL("kernel32", use_last_error=True)
-    k.CreateToolhelp32Snapshot.argtypes = [W.DWORD, W.DWORD]
-    k.CreateToolhelp32Snapshot.restype = W.HANDLE
     k.CloseHandle.argtypes = [W.HANDLE]
-    k.Process32FirstW.argtypes = k.Process32NextW.argtypes = [W.HANDLE, ctypes.POINTER(ProcessEntry)]
-    k.Thread32First.argtypes = k.Thread32Next.argtypes = [W.HANDLE, ctypes.POINTER(ThreadEntry)]
     k.OpenThread.argtypes = [W.DWORD, W.BOOL, W.DWORD]
     k.OpenThread.restype = W.HANDLE
     k.ResumeThread.argtypes = [W.HANDLE]
@@ -40,36 +26,57 @@ def kernel():
     return k
 
 
+def _process_table():
+    """(pid, parent, name, thread ids) of every process, from ONE NtQuerySystemInformation call. Walking the Toolhelp thread list
+    (one call per thread, thousands of them) took ~55 ms, and the focus guard does this in a loop: it cost most of a CPU core."""
+    ntdll = ctypes.WinDLL("ntdll")
+    size = _TABLE_SIZE[0]
+    while True:
+        buf = (ctypes.c_uint64 * (size // 8))()
+        need = W.ULONG()
+        status = ntdll.NtQuerySystemInformation(5, buf, size, ctypes.byref(need)) & 0xFFFFFFFF
+        if not status:
+            break
+        if status != 0xC0000004:                                     # anything but "buffer too small"
+            raise OSError(f"NtQuerySystemInformation: {status:#x}")
+        size = _TABLE_SIZE[0] = need.value + 65536
+    raw = memoryview(buf).cast("B")
+    words = raw.cast("Q")                                           # thread ids are read a whole process at a time
+    base, off = ctypes.addressof(buf), 0
+    while True:
+        nxt, count = struct.unpack_from("<II", raw, off)
+        length, = struct.unpack_from("<H", raw, off + 56)
+        at, = struct.unpack_from("<Q", raw, off + 64)
+        pid, parent = struct.unpack_from("<QQ", raw, off + 80)
+        name = bytes(raw[at - base:at - base + length]).decode("utf-16-le", "replace") if at else ""
+        first = (off + 256 + 48) // 8                               # 256-byte header, 80-byte thread records, tid at +48
+        yield pid, parent, name, words[first:first + count * 10:10].tolist()
+        if not nxt:
+            return
+        off += nxt
+
+
+_TABLE_SIZE = [1 << 21]
+
+
 def snapshot(exe, roots=()):
     """Matching process ids and their threads, plus every process descended from `roots` (what a launcher starts in turn: WMP's
     first-run setup, LibreOffice's soffice.bin, Git GUI's wish). No command lines or document text is read."""
-    k = kernel()
-    h = k.CreateToolhelp32Snapshot(2 | 4, 0)
-    if h == ctypes.c_void_p(-1).value:
-        raise ctypes.WinError(ctypes.get_last_error())
+    wanted = exe.lower().removesuffix(".exe")
     pids, threads, parent = set(), {}, {}
-    try:
-        p = ProcessEntry(); p.dwSize = ctypes.sizeof(p)
-        more = k.Process32FirstW(h, ctypes.byref(p))
-        while more:
-            if p.exe.lower().removesuffix(".exe") == exe.lower().removesuffix(".exe"):
-                pids.add(p.pid)
-            parent[p.pid] = p.parent
-            more = k.Process32NextW(h, ctypes.byref(p))
-        family = set(roots)
-        for _ in range(4):                                       # children, grandchildren... of the launched processes
-            grown = {pid for pid, par in parent.items() if par in family and pid not in family}
-            if not grown:
-                break
-            family |= grown
-        pids |= family - set(roots) if roots else set()
-        t = ThreadEntry(); t.dwSize = ctypes.sizeof(t)
-        more = k.Thread32First(h, ctypes.byref(t))
-        while more:
-            threads.setdefault(t.pid, []).append(t.tid)
-            more = k.Thread32Next(h, ctypes.byref(t))
-    finally:
-        k.CloseHandle(h)
+    for pid, par, name, tids in _process_table():
+        if name.lower().removesuffix(".exe") == wanted:
+            pids.add(pid)
+        parent[pid] = par
+        if tids:
+            threads[pid] = tids
+    family = set(roots)
+    for _ in range(4):                                               # children, grandchildren... of the launched processes
+        grown = {pid for pid, par in parent.items() if par in family and pid not in family}
+        if not grown:
+            break
+        family |= grown
+    pids |= family - set(roots) if roots else set()
     return pids, threads
 
 
@@ -716,8 +723,8 @@ class FocusGuard:
             finally:
                 if hook:
                     u.UnhookWinEvent(hook)
-        def hooks():                                                 # slow (a process snapshot takes ~45 ms): new threads get hooked
-            while not self.stop.wait(0.005):
+        def hooks():                                                 # new threads get hooked (every ~25 ms)
+            while not self.stop.wait(0.02):
                 try:
                     self.refresh()
                 except OSError:
