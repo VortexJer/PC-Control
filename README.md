@@ -2,10 +2,21 @@
 
 ![PC-Control: Claude uses your apps, you keep your mouse](docs/pc-control-cover.png)
 
-![PC-Control: Claude works in a Word window with its own orange cursor while your mouse stays untouched](docs/pc-control.png)
-
 Let an AI see and operate Windows apps cheaply, **without stealing focus, moving your mouse or typing on your keyboard**.
 An MCP server for Claude Code and Codex (and any MCP client). Early version: it works, but expect rough edges.
+
+## See it work
+
+A real run in Microsoft Word: the window was **behind other windows** while Claude wrote into it, and the user's mouse and keyboard were never used.
+
+![Word document written by PC-Control while the window was behind other windows](docs/demo-word.png)
+
+```text
+type window="Quarterly report" target="Page" text="Revenue grew 12% over the previous quarter..."
+ok (Word through COM, at Claude's insertion point: your selection is not touched) | typing confirmed by the application itself
+```
+
+(Account details of the screenshot were removed.)
 
 ## Install
 

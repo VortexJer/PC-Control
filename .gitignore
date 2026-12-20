@@ -16,4 +16,5 @@ build/
 tests/test_html.py
 !docs/pc-control.png
 !docs/pc-control-cover.png
+!docs/demo-word.png
 docs/.imgout/
