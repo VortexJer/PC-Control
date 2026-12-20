@@ -3,6 +3,7 @@ from contextlib import redirect_stdout
 from io import StringIO
 import os
 from pathlib import Path
+from types import SimpleNamespace
 import subprocess
 import sys
 import tempfile
@@ -79,6 +80,39 @@ class CliLanguageTests(unittest.TestCase):
                  redirect_stdout(StringIO()) as output:
                 self.assertEqual(cli.main(["status"]), 0)
             self.assertEqual(output.getvalue(), "registrado: sí\nmodo: sin definir\n")
+
+    def test_updater_keeps_source_installs_with_git_directory_or_file(self):
+        cases = (("directory", True, True), ("file", True, True),
+                 ("missing", True, False), ("directory", False, False))
+        for marker, project, source in cases:
+            with self.subTest(marker=marker, project=project), \
+                 tempfile.TemporaryDirectory(prefix="pcc-update-source-") as temporary:
+                root = Path(temporary)
+                if marker == "directory":
+                    (root / ".git").mkdir()
+                elif marker == "file":
+                    (root / ".git").write_text("gitdir: C:/test/repository/worktrees/probe\n", encoding="utf-8")
+                if project:
+                    (root / "pyproject.toml").write_text("[project]\nname = 'probe'\n", encoding="utf-8")
+                distribution = SimpleNamespace(version="test")
+                reply = SimpleNamespace(returncode=0, stdout="ok", stderr="")
+                with patch.object(cli, "__file__", str(root / "pc_control" / "cli.py")), \
+                     patch.object(cli, "_dist", return_value=distribution), \
+                     patch.object(cli, "_running_servers", return_value=[]), \
+                     patch.object(cli, "_code_version", return_value="test"), \
+                     patch.object(cli, "drop_legacy_dist", return_value=[]), \
+                     patch.object(cli.subprocess, "run", return_value=reply) as run:
+                    self.assertEqual(cli._installed(), ("test", str(root) if source else None))
+                    cli.update()
+                commands = [call.args[0] for call in run.call_args_list]
+                pulls = [command for command in commands if command[0] == "git"]
+                self.assertEqual(pulls, [["git", "-C", str(root), "pull", "--ff-only"]] if source else [])
+                installs = [command for command in commands if "pip" in command]
+                self.assertEqual(len(installs), 1)
+                if source:
+                    self.assertEqual(installs[0][-2:], ["-e", str(root)])
+                else:
+                    self.assertEqual(installs[0][-1], cli.DIST)
 
 
 if __name__ == "__main__":

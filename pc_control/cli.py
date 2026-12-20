@@ -426,7 +426,7 @@ def _installed():
         return None, None
     # running from a git checkout (pip install -e, or straight from the folder): the code's own folder has .git and pyproject.toml
     here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    src = here if os.path.isdir(os.path.join(here, ".git")) and os.path.exists(os.path.join(here, "pyproject.toml")) else None
+    src = here if os.path.exists(os.path.join(here, ".git")) and os.path.exists(os.path.join(here, "pyproject.toml")) else None
     return d.version, src
 
 
@@ -475,7 +475,7 @@ def update(stop_servers=False):
                       count=len(pids), pids=", ".join(map(str, pids))))
     before = _code_version()
     _, src = _installed()
-    if src and os.path.isdir(os.path.join(src, ".git")):              # installed from a checkout (pip install -e): pull it
+    if src:                                                        # _installed also recognises Git worktrees and submodules
         p = subprocess.run(["git", "-C", src, "pull", "--ff-only"], capture_output=True, text=True)
         if p.returncode != 0:
             raise RuntimeError(_t("git pull failed in {path}: {detail}", "git pull falló en {path}: {detail}",
