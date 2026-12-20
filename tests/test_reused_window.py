@@ -19,6 +19,26 @@ try:
     c["another Store app coming up meanwhile is not"] = not core._is_that_app(2, settings)
     c["a browser coming up meanwhile is not"] = not core._is_that_app(3, settings)
     c["a folder command claims nothing by itself"] = not core._is_that_app(3, r'explorer.exe "C:\Users"')
+    # the user's own Explorer window coming up during a shell launch is not the app's, although the launcher IS explorer.exe
+    win, proc = core.win32gui, core.win32process
+
+    class Gui:
+        GetForegroundWindow = staticmethod(lambda: 9)
+
+    class Proc:
+        GetWindowThreadProcessId = staticmethod(lambda h: (1, 9))
+
+    class Guard:
+        targets = {}
+        user_recent = staticmethod(lambda *a: False)
+
+    core.win32gui, core.win32process = Gui, Proc
+    core.psutil_name = lambda pid: "explorer"
+    try:
+        c["the user's Explorer window is never claimed by a shell launch"] = core._reused_window(
+            Guard(), {9}, 1, "explorer", set(), True, settings) == 0 and not Guard.targets
+    finally:
+        core.win32gui, core.win32process = win, proc
 finally:
     core._app_pid, core.package_family, core.psutil_name = real
 

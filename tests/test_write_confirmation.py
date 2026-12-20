@@ -147,6 +147,18 @@ class WriteConfirmationTests(unittest.TestCase):
             core._set_accessible_text(control, "new", False)
         self.assertEqual(field["value"], "seednew")
 
+    def test_what_the_user_typed_between_two_setters_is_not_overwritten(self):
+        from pc_control import core
+        first = SimpleNamespace(Value="seed", IsReadOnly=False, State=0)
+        first.SetValue = unittest.mock.Mock(side_effect=RuntimeError("lost"))
+        second = SimpleNamespace(Value="seednewUSER", IsReadOnly=False, State=0)      # it took the write, then the user typed
+        second.SetValue = unittest.mock.Mock()
+        control = SimpleNamespace(GetValuePattern=lambda: first, GetLegacyIAccessiblePattern=lambda: second)
+        with patch.object(core.time, "sleep"):
+            result = core._set_accessible_text(control, "new", False)
+        self.assertTrue(result.startswith("unconfirmed:"), result)
+        second.SetValue.assert_not_called()
+
     def test_setter_mutation_then_error_never_retries_another_provider(self):
         from pc_control import core
         for fails_readback in (False, True):

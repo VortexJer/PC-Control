@@ -2094,8 +2094,9 @@ def _typing_busy(hwnd, ctrl=None, native=0):
 def _set_accessible_text(ctrl, text, replace):
     """Try only value setters; never focus a field to route keyboard messages to it. A second setter is tried only when the first
     one failed and the field still reads as before, and it writes the SAME full value: a provider that publishes late may have taken
-    the first write after all, and recomputing old+text from it would add the text twice."""
-    rejected, wanted = None, None
+    the first write after all, and recomputing old+text from it would add the text twice. If the second one reads anything else
+    (the user typed meanwhile), nothing more is written."""
+    rejected, wanted, first = None, None, None
     for getter in ("GetValuePattern", "GetLegacyIAccessiblePattern"):
         called, old = False, None
         method = "UI Automation " + ("LegacyIAccessible.SetValue" if "Legacy" in getter else "SetValue")
@@ -2106,7 +2107,10 @@ def _set_accessible_text(ctrl, text, replace):
             old = pat.Value
             if old is None and not replace:
                 continue                # unknown old content must not be erased by an append
+            if wanted is not None and old not in (first, wanted):
+                return rejected             # the field is no longer what it was before the first try, nor what it tried to write
             value = wanted if wanted is not None else (text if replace else str(old) + text)
+            first = old if wanted is None else first
             wanted, called = value, True
             if pat.SetValue(value) is False:
                 rejected = "did not type: " + method + " rejected the value; unconfirmed: check before retrying"
@@ -2769,7 +2773,8 @@ def _reused_window(focus_guard, before, fg0, exe, family, via_shell, command):
     try:
         tid, pid = win32process.GetWindowThreadProcessId(fg)
         name = psutil_name(pid)
-        if not (name == exe or (pid in family and not via_shell) or (via_shell and _is_that_app(fg, command))):
+        # through the shell the launcher is explorer.exe: its name says nothing about which window is the app's
+        if not (_is_that_app(fg, command) if via_shell else (name == exe or pid in family)):
             return 0                                      # something else came up meanwhile: not ours to move
         focus_guard.targets[fg] = (tid, pid)              # ours from now: give the keyboard back first, then try to hook it
         focus_guard.give_back()
