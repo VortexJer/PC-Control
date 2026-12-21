@@ -326,7 +326,7 @@ def tool(fn):
                 return out + ("\n" + extra if extra else "")
             if web.handles(fn.__name__, bound):
                 try:
-                    r = web.run(fn.__name__, bound, confirm=bool(k.get("confirm")))
+                    r = web.run(fn.__name__, bound, confirm=bool(k.get("confirm")), guard=_paused)
                 except policy.NeedsPermission:
                     raise
                 except (RuntimeError, OSError, PermissionError) as e:

@@ -137,6 +137,23 @@ def _do(tab, *steps):
     return _remember(tab, call("do", {"tab": tab, "steps": list(steps), "snap": "diff"}))
 
 
+def _category(tab):
+    """The protection category the page of that tab falls under NOW (a bank, a password manager...; or ask mode), or None. A tab
+    changes page under our feet, so it is judged before and after each call, by its title and address, like a window by its title."""
+    for line in str(call("tabs", {"fullTitles": True}, timeout=5)).splitlines():
+        m = re.match(r"(\d+)\*?\s+(.*?)(?: \[active\])?$", line)
+        if m and int(m.group(1)) == tab:
+            return policy.needs_ask(policy.mode(), "chrome", m.group(2))
+    return None
+
+
+def _name_at(tab, x, y):
+    """What a click at that point would press (the label of the button or link there), so it is judged like a click by id."""
+    code = ("(()=>{let e=document.elementFromPoint(%d,%d);if(!e)return '';e=e.closest('button,a,input,summary,label,[role]')||e;"
+            "return (e.getAttribute('aria-label')||e.value||e.innerText||e.title||'').trim().slice(0,80)})()" % (x, y))
+    return str(call("js", {"tab": tab, "code": code}, timeout=5))
+
+
 def tabs():
     """Lines for windows(): the pages this client already has open through the extension."""
     out = []
@@ -158,7 +175,11 @@ def open_url(url, confirm=False):
         return str(out)
     tab = int(m.group(1))
     _SEEN[tab] = {}
-    return f"window=tab:{tab} (browser extension, in the background)\n" + _remember(tab, m.group(2))
+    head = f"window=tab:{tab} (browser extension, in the background)\n"
+    cat = _category(tab)                        # the address may have led somewhere else
+    if cat and not confirm:
+        return head + f"the page is a protected one ({cat}): its content is withheld; look() asks the user"
+    return head + _remember(tab, m.group(2))
 
 
 def handles(tool, args):
@@ -210,12 +231,36 @@ def _browser_windows():
     return found
 
 
-def run(tool, args, confirm=False):
+def run(tool, args, confirm=False, guard=lambda: None):
+    """One PC-Control call on a tab. `guard` raises while PC-Control is paused: it runs before every step."""
+    guard()
     if tool == "open_app":
         return open_url(args["command"], confirm)
-    tab, target, mode = _tab(args["window"]), str(args.get("target") or ""), policy.mode()
+    if tool == "steps":
+        out = []
+        for one in args.get("todo") or []:
+            one = dict(one)
+            kind = one.pop("do", "")
+            if kind == "wait" and not one.get("target"):
+                time.sleep(min(float(one.get("seconds") or 1), 10))
+                continue
+            out.append(f"{kind}: " + str(run(kind if kind != "wait" else "wait_for", {**one, "window": args["window"]}, confirm, guard)))
+        return "\n".join(out)
     if not available():
         raise RuntimeError("the browser extension is not reachable now (or the mode asks per window): open the address again")
+    tab = _tab(args["window"])
+    cat = _category(tab)
+    if cat and not confirm:
+        raise policy._ask(cat, "browser tab", tab)
+    out = _run(tool, tab, args, confirm)
+    now = _category(tab)                        # the call may have led to another page
+    if now and now != cat and not confirm:
+        return f"ok (done) | the page is now a protected one ({now}): its content is withheld; look() asks the user"
+    return out
+
+
+def _run(tool, tab, args, confirm):
+    target, mode = str(args.get("target") or ""), policy.mode()
     if tool in ("look", "wait_for"):
         find = args.get("find", "") if tool == "look" else target
         if args.get("mode") == "image":
@@ -233,7 +278,7 @@ def run(tool, args, confirm=False):
     if tool == "click":
         if re.fullmatch(r"\s*\d+\s*,\s*\d+\s*", target):
             x, y = target.split(",")
-            policy.check_click(mode, "", confirm)
+            policy.check_click(mode, _name_at(tab, int(x), int(y)), confirm)
             return _do(tab, f"click {x.strip()},{y.strip()}")
         ref, line = _ref(tab, target)
         policy.check_click(mode, _name(line), confirm)
@@ -246,7 +291,10 @@ def run(tool, args, confirm=False):
             text = text.replace("\r\n", "\n")
         if " combobox " in f" {line} " or " listbox " in f" {line} ":
             return _do(tab, f"select {ref} {text}")
-        return _do(tab, f"{'type' if args.get('replace') else 'append'} {ref} {text}")
+        verb = "type" if args.get("replace") else "append"
+        if text.endswith("\n"):                # a final line break is Enter, as in an app window: inserted text alone does not submit
+            return _do(tab, f"{verb} {ref} {text[:-1]}", "key Enter")
+        return _do(tab, f"{verb} {ref} {text}")
     if tool == "key":
         name = "+".join({"ctrl": "Control", "esc": "Escape", "del": "Delete", "up": "ArrowUp", "down": "ArrowDown", "left": "ArrowLeft",
                          "right": "ArrowRight", "pgup": "PageUp", "pgdn": "PageDown", "win": "Meta"}.get(p.lower(), p if len(p) == 1 else p.capitalize())
@@ -278,14 +326,4 @@ def run(tool, args, confirm=False):
             hits = [f"{i}: {l}" for i, l in enumerate(text.splitlines(), 1) if any(w in l.lower() for w in words)]
             return "\n".join(hits)[:length] or "not found: " + find
         return text
-    if tool == "steps":
-        out = []
-        for one in args.get("todo") or []:
-            one = dict(one)
-            kind = one.pop("do", "")
-            if kind == "wait" and not one.get("target"):
-                time.sleep(min(float(one.get("seconds") or 1), 10))
-                continue
-            out.append(f"{kind}: " + str(run(kind if kind != "wait" else "wait_for", {**one, "window": args["window"]}, confirm)))
-        return "\n".join(out)
     raise RuntimeError(f"'{tool}' is not available on a browser tab")

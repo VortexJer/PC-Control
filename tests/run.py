@@ -30,7 +30,7 @@ GROUPS = {
              "store_focus store_launch_regressions launch_focus back_on_create reused_window background",
     "launch": "launcher launcher_family lifecycle launch_focus store_launch_regressions reused_window",
     "reading": "slow_tree squeeze winui server steps",
-    "web": "web web_bridge web_adopt",
+    "web": "web web_bridge web_adopt web_guards",
     "clients": "clients codex cli cli_language hook perm_sessions",
     "policy": "policy decide anticheat loop_guard hang",
     "visuals": "cursor animation_sync mark",
