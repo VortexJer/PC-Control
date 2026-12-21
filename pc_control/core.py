@@ -1047,7 +1047,7 @@ def _look_minimized(hwnd, mode, edge):
     if mode != "image":
         items = walk_uia(hwnd, (0, 0, 0, 0), offscreen_ok=True)
         items += native_editors(hwnd, win32gui.GetWindowRect(hwnd), items)
-        if sum(len(i.name) for i in items) >= 40:            # a minimized window has no image alternative: any tree with real text is worth sending
+        if items:                   # a minimized window has no image alternative: any tree with real text is worth sending
             assign_ids(hwnd, items)
             text = list_format(items); tok = txt_cost(text)
             _state[hwnd] = {"items": {it.id: it for it in items}, "lines": {line_key(it) for it in items},

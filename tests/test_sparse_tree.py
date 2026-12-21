@@ -48,4 +48,24 @@ for mode, count, clickable, expected, captures in cases:
         if mode == "uia":
             assert "capture not available" not in result.get("note", ""), result
 
-print(f"sparse tree verification passed ({len(cases)} cases, no real windows)")
+minimized = [("uia", 1, "uia"), ("auto", 1, "uia"), ("uia", 0, "none"), ("image", 1, "none")]
+for mode, count, expected in minimized:
+    item = core.Item("edit", "One field", (0, 0, 0, 0), clickable=True)
+    item.value = "Readable value"
+    placement = (0, 7, (0, 0), (0, 0), (0, 0, 500, 300))
+    with patch.object(core.win32gui, "GetWindowPlacement", return_value=placement), \
+         patch.object(core.win32gui, "GetWindowRect", return_value=(0, 0, 500, 300)), \
+         patch.object(core.win32gui, "GetWindowText", return_value="Own sparse minimized fixture"), \
+         patch.object(core, "walk_uia", return_value=[item] if count else []), \
+         patch.object(core, "native_editors", return_value=[]), \
+         patch.object(core, "window_pid", return_value=123), \
+         patch.object(core, "grab", side_effect=AssertionError("Never restore to capture")), \
+         patch.object(core, "_state", {}):
+        result = core._look_minimized(123, mode, 512)
+        assert result["mode"] == expected, (mode, count, result)
+        assert result["minimized"], result
+        if expected == "uia":
+            assert "One field" in result["text"] and "Readable value" in result["text"], result
+            assert len(core._state[123]["items"]) == count
+
+print(f"sparse tree verification passed ({len(cases) + len(minimized)} cases, no real windows)")
