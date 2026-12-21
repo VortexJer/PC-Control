@@ -10,7 +10,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
-import win32api, win32gui
+import win32api, win32gui, win32process
 
 exe = sorted(glob.glob(r"C:\Program Files\Blender Foundation\Blender*\blender.exe"))
 if not exe:
@@ -53,11 +53,19 @@ def clip():
     r = RECT(); ctypes.windll.user32.GetClipCursor(ctypes.byref(r)); return (r.l, r.t, r.r, r.b)
 
 
+def last_input():
+    """When the user last really typed or moved the mouse. PC-Control's window messages do not change it."""
+    info = (ctypes.c_uint * 2)(8, 0)
+    ctypes.windll.user32.GetLastInputInfo(ctypes.byref(info))
+    return info[1]
+
+
 async def main():
     params = StdioServerParameters(command=sys.executable, args=["-m", "pc_control.server"], cwd=ROOT,
                                    env={**os.environ, "PC_CONTROL_HOME": os.path.join(tmp, "home"), "PC_CONTROL_MODE": "bypass",
                                         "PYTHONUTF8": "1"})
     fg0, cur0, clip0 = win32gui.GetForegroundWindow(), win32api.GetCursorPos(), clip()
+    in0 = last_input()                  # if the user types or moves the mouse meanwhile, "nothing moved" cannot be asked of us
     pid = None
     async with stdio_client(params) as (r, w):
         async with ClientSession(r, w) as s:
@@ -88,9 +96,10 @@ async def main():
             await call("key", window=hw, name="ctrl+z", target=P)
             checks["'ctrl+z' undoes it"] = scene().get("objects") == 3
             # a tool that warps/confines the mouse (grab) while the user works elsewhere: the user's cursor must not move
+            cur1, in1 = win32api.GetCursorPos(), last_input()
             await call("key", window=hw, name="g", target=P)
             await asyncio.sleep(0.6)
-            checks["'g' (grab) did not move the user's cursor"] = win32api.GetCursorPos() == cur0
+            checks["'g' (grab) did not move the user's cursor"] = last_input() != in1 or win32api.GetCursorPos() == cur1
             checks["...nor confine it"] = clip() == clip0
             await call("key", window=hw, name="Escape", target=P)
             # rename through F2's pop-up: exact characters
@@ -106,8 +115,11 @@ async def main():
             checks["Text Editor typing (two lines)"] = any("print('hola')\nx = 2" in v for v in texts.values())
             if not checks["Text Editor typing (two lines)"]:
                 print("   texts:", texts)
-            checks["the foreground never moved"] = win32gui.GetForegroundWindow() == fg0
-            checks["the user's cursor never moved"] = win32api.GetCursorPos() == cur0
+            fg, touched = win32gui.GetForegroundWindow(), last_input() != in0
+            if touched:
+                print("WARNING: you used the mouse or keyboard during the test; the cursor check does not count this time")
+            checks["the foreground never moved"] = fg == fg0 or (touched and win32process.GetWindowThreadProcessId(fg)[1] != int(pid))
+            checks["the user's cursor never moved"] = touched or win32api.GetCursorPos() == cur0
     if pid:
         try:
             os.kill(pid, 9)

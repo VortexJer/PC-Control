@@ -2,13 +2,14 @@
 Writer at Claude's own point (append, multi-line, replace = only what Claude typed), Calc's active cell and a cell by address,
 Math's formula - each read back from the document itself - with the apps opened behind (also when soffice is already running and
 the launcher hands the window to it) and the user's foreground never moved. Skipped when LibreOffice is not installed."""
-import asyncio, os, subprocess, sys, tempfile, time
+import ctypes, asyncio, os, subprocess, sys, tempfile, time
 sys.stdout.reconfigure(encoding="utf-8")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 import win32gui
+from pc_control import core
 from pc_control import libreoffice
 
 PROG = os.path.join(os.environ.get("ProgramFiles", ""), "LibreOffice", "program")
@@ -31,6 +32,7 @@ def kill():
 
 async def main(call):
     fg0 = win32gui.GetForegroundWindow()
+    in0 = last_input()
     hw = {}
     for app in ("swriter", "scalc", "smath"):          # the 2nd and 3rd are handed to the soffice the 1st started
         _, o = await call("open_app", command=f'"{os.path.join(PROG, app + ".exe")}" --norestore', behind=True)
@@ -59,7 +61,16 @@ async def main(call):
         "Hola LibreOffice (cambiado)" in r1 and "42" in r2 and "hola celda" in r2)
     _, g = await call("type", window=hw["swriter"], target="B3", text="x")
     checks["a cell address in Writer is refused, nothing typed"] = "did not type" in g
-    checks["the foreground never moved"] = win32gui.GetForegroundWindow() == fg0
+    fg = win32gui.GetForegroundWindow()           # the user may switch windows meanwhile: never to one of the apps being driven
+    ours = core.psutil_name(core.window_pid(fg)).startswith("soffice")
+    checks["the foreground never moved"] = fg == fg0 or (last_input() != in0 and not ours)
+
+
+def last_input():
+    """When the user last really typed or moved the mouse. PC-Control's window messages do not change it."""
+    info = (ctypes.c_uint * 2)(8, 0)
+    ctypes.windll.user32.GetLastInputInfo(ctypes.byref(info))
+    return info[1]
 
 
 async def session(fn):
