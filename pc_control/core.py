@@ -1998,6 +1998,22 @@ def _not_writable(hwnd, ctrl, nh=0, cls=""):
     return ""
 
 
+NOT_FIELDS = {"ButtonControl": "a button", "CheckBoxControl": "a checkbox", "RadioButtonControl": "a radio button",
+              "HyperlinkControl": "a link", "MenuItemControl": "a menu entry", "TabItemControl": "a tab"}
+
+
+def _not_a_field(ctrl):
+    """What the control is when it cannot hold text ('' when it might): a button that publishes a writable value may."""
+    kind = NOT_FIELDS.get(getattr(ctrl, "ControlTypeName", None) or "", "")
+    if not kind:
+        return ""
+    try:
+        pattern = ctrl.GetValuePattern()
+        return "" if pattern and not pattern.IsReadOnly else kind
+    except Exception:
+        return kind
+
+
 def click(query, target, right=False, double=False, allow_focus=False, rel=None):
     """Order: 1) direct message to the control (no focus)  2) mouse message  (UIA only with allow_focus=True: it may activate the window)."""
     hwnd = find_window(query); st = _state.get(hwnd)
@@ -2386,6 +2402,9 @@ def type_text(query, text, target=None, replace=False, progress=None):
         blocked = _not_writable(hwnd, ctrl, nh, cls)
         if blocked:
             return f"did not type: this field is {blocked}; nothing was changed"
+        kind = _not_a_field(ctrl)
+        if kind:
+            return f"did not type: «{(getattr(st['items'][target], 'name', '') or '')[:40]}» is {kind}, not a text field: use the id of the field"
         if nh and "richedit" in cls:
             expected_title = st.get("title")
             if expected_title is not None and expected_title.lstrip("*").strip() != win32gui.GetWindowText(hwnd).lstrip("*").strip():

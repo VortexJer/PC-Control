@@ -35,6 +35,8 @@ def window():
                disabled=edit(top, "disabled", 90, win32con.WS_DISABLED))
     panel = win32gui.CreateWindowEx(0x10000, "Static", "", win32con.WS_CHILD | win32con.WS_VISIBLE | win32con.WS_DISABLED, 0, 130, 400, 60, top, 0, wc.hInstance, None)
     box["nested"] = edit(panel, "nested", 10)
+    for name, y, style in (("button", 200, 0), ("checkbox", 230, 3)):        # BS_PUSHBUTTON, BS_AUTOCHECKBOX
+        box[name] = win32gui.CreateWindowEx(0, "Button", name, win32con.WS_CHILD | win32con.WS_VISIBLE | style, 10, y, 120, 26, top, 0, wc.hInstance, None)
     win32gui.ShowWindow(top, win32con.SW_SHOWNOACTIVATE)
     win32gui.SetWindowPos(top, win32con.HWND_BOTTOM, 0, 0, 0, 0, win32con.SWP_NOMOVE | win32con.SWP_NOSIZE | win32con.SWP_NOACTIVATE)
     ready.set()
@@ -80,6 +82,10 @@ try:
         for replace in (False, True):
             said = core.type_text(hwnd, "intruso", ids[name], replace=replace)
             check(f"{name} field is left alone (replace={replace})", read(box[name]) == FIELDS[name][1] and said.startswith("did not type"), f"{said} | now: {read(box[name])}")
+    for name in ("button", "checkbox"):
+        found = [i for i, it in items.items() if getattr(it.ctrl, "NativeWindowHandle", None) == box[name]]
+        said = core.type_text(hwnd, "intruso", found[0]) if found else "did not type: (not listed)"
+        check(f"typing into a {name} says it is not a text field", said.startswith("did not type") and read(box[name]) == name, f"{said} | {read(box[name])}")
     check("a field inside a disabled panel counts as disabled", "disabled" in core._not_writable(box["top"], None, box["nested"], "edit"))
     check("an ordinary field counts as writable", core._not_writable(box["top"], None, box["normal"], "edit") == "")
     import win32process
