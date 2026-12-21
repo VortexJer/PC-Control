@@ -42,6 +42,9 @@ btn.Name = "Sell now"
 c["a toggle that changes its label under the same control is caught"] = "was «Buy now», now «Sell now»" in (core.identity_problem(it) or "")
 btn.Name = "  BUY\u200e   NOW "
 c["case, spaces and invisible direction marks are not a change"] = core.identity_problem(it) is None
+btn.Name = "Buy now"; btn.AutomationId = "differentButton"
+c["a button with the same label and another id is not silently reused"] = core.identity_problem(it) is not None
+btn.AutomationId = "btnBuy"
 btn.Name = "Buy now"; btn.ControlTypeName = "CheckBoxControl"
 c["the same control turned into another kind is caught"] = "now a checkbox" in (core.identity_problem(it) or "")
 row = Ctl("ListItem", "message-17.eml"); r = item("listitem", "message-17.eml", row)

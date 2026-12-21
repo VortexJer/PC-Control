@@ -1407,14 +1407,14 @@ def identity_problem(it, live=None):
     kind, name, aid = live
     if kind != it.kind:
         return f"the element changed (was a {it.kind} «{it.name[:30]}», now a {kind} «{name[:30]}»)"
+    if isinstance(it.aid, str) and isinstance(aid, str) and it.aid and aid and it.aid != aid:
+        return f"the field changed (id was «{it.aid[:30]}», now «{aid[:30]}»)"
     if it.kind in NAME_KINDS:
         was, now = norm_name(it.name), norm_name(name)
         if was != now:
             if it.aid and aid == it.aid and (not now or was.startswith("(unnamed") or norm_name(it.aid) == was):
                 return None                                          # its name came from the id (the app dropped the real one): same id
             return f"the element changed (was «{it.name[:30]}», now «{name[:30]}»)"
-    elif it.aid and aid and it.aid != aid:
-        return f"the field changed (id was «{it.aid[:30]}», now «{aid[:30]}»)"
     return None
 
 

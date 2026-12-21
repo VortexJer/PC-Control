@@ -847,20 +847,27 @@ def find(query, terms, wait=0.0):
     old = core._state.get(hwnd, {})
     known = dict(old.get("items", {}))                                       # ids from the last look stay valid: find never renumbers them
     nxt = max(known, default=0) + 1
+    used = set()
     for it in hits:
-        cands = [i for i, o in known.items() if o.kind == it.kind and o.name == it.name]
-        same = cands[0] if len(cands) == 1 else next((i for i in cands if abs(known[i].rect[0] - it.rect[0]) <= 4
-                                                      and abs(known[i].rect[1] - it.rect[1]) <= 4), None)
+        cands = [i for i, o in known.items() if i not in used and o.kind == it.kind and o.name == it.name
+                 and not (o.aid and it.aid and o.aid != it.aid)
+                 and not (o.parent and it.parent and o.parent != it.parent)]
+        if len(cands) > 1:
+            cands = [i for i in cands if abs(known[i].rect[0] - it.rect[0]) <= 4
+                     and abs(known[i].rect[1] - it.rect[1]) <= 4]
+        same = cands[0] if len(cands) == 1 else None
         if same is not None:
             it.id = same
         else:
             it.id = nxt; nxt += 1
+        used.add(it.id)
         known[it.id] = it
     visible = {core.line_key(i) for i in items                              # the same rule changes() uses: on screen and with a size,
                if getattr(i, "src", "uia") in ("uia", "jab")                 # and only what changes() re-reads (an OCR line it cannot see
                and not _off(i) and i.rect[2] > i.rect[0] and i.rect[3] > i.rect[1]}   # again would look "removed": a false effect)
     core._state[hwnd] = {"items": known, "lines": visible, "rect": old.get("rect") or rect,
-                         "scale": old.get("scale", 1.0), "mode": old.get("mode", "uia"), "pid": core.window_pid(hwnd)}
+                         "scale": old.get("scale", 1.0), "mode": old.get("mode", "uia"), "pid": core.window_pid(hwnd),
+                         "title": old.get("title", win32gui.GetWindowText(hwnd))}
     lines = []
     for it in hits[:25]:
         off = _off(it)
