@@ -1186,7 +1186,10 @@ def click(window: str, target: str, right: bool = False, double: bool = False, c
         # Apps that draw their own controls (modern Store/XAML apps) ignore mouse messages: if the plain click had NO visible effect, press
         # the element through its UI Automation pattern instead (what a screen reader does: no mouse, no focus) and say so.
         # Not if the click already changed what the element is (a toggle): pressing it again would do the opposite.
-        if "NO VISIBLE EFFECT" in res and "mouse message" in res and it is not None and not right and not core.identity_problem(it):
+        heard = "NO VISIBLE EFFECT" in res and "mouse message" in res and it is not None and not right and core.heard_the_mouse(hwnd, it)
+        if heard:
+            res += " | not pressed a second time: a standard Windows control received this click"
+        elif "NO VISIBLE EFFECT" in res and "mouse message" in res and it is not None and not right and not core.identity_problem(it):
             # the second try runs under the SAME protection as the first: a UI Automation press can make an app activate itself, and a
             # fallback that skipped the focus guard is exactly how a failed click used to take the user's focus
             r2 = _act(hwnd, hidden, lambda: core.invoke(str(hwnd), t, double=double) or "", "", roi)

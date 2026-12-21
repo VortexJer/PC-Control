@@ -1988,6 +1988,28 @@ def _uia_at(hwnd, x, y, budget_s=0.6):
     return best
 
 
+MOUSE_WIDGETS = re.compile(r"^(windowsforms10\.)?(button|syslink|static)(\.|$)")
+
+
+def heard_the_mouse(hwnd, it):
+    """True when a mouse message for this element lands on the standard Windows button, link or label it belongs to: those act on
+    it even when nothing visible changes, so pressing again through UI Automation would act TWICE."""
+    try:
+        rel = live_rel(hwnd, it)
+        l, t = win32gui.GetWindowRect(hwnd)[:2]
+        child = _child_at(hwnd, l + (rel[0] + rel[2]) // 2, t + (rel[1] + rel[3]) // 2)[0]
+        if child == hwnd or not MOUSE_WIDGETS.match(win32gui.GetClassName(child).lower()):
+            return False
+        ctrl = it.ctrl
+        for _ in range(3):                                   # a link is a windowless element inside its label
+            if ctrl.NativeWindowHandle:
+                return ctrl.NativeWindowHandle == child
+            ctrl = ctrl.GetParentControl()
+    except Exception:
+        pass
+    return False
+
+
 def invoke(query, target, why="this app ignores mouse messages", double=False):
     """Press an element through its UI Automation pattern (Invoke, Toggle, Select, Expand). Apps whose controls are drawn by the app itself
     (modern Store/XAML apps such as Calculator or Paint) ignore the mouse messages, but a screen reader's Invoke works on them: it neither

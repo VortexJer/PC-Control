@@ -19,12 +19,13 @@ from pc_control import core  # noqa: E402
 
 FIELDS = {"normal": ("normal", "antes"), "readonly": ("readonly", "fijo"), "disabled": ("disabled", "gris"),
           "nested": ("nested", "panel")}
-ready, box = threading.Event(), {}
+ready, box, clicks = threading.Event(), {}, []
 
 
 def window():
     wc = win32gui.WNDCLASS(); wc.lpszClassName = "PccReadonlyFixture"; wc.hInstance = win32api.GetModuleHandle(None)
-    wc.lpfnWndProc = {win32con.WM_DESTROY: lambda *a: win32gui.PostQuitMessage(0) or 0}
+    wc.lpfnWndProc = {win32con.WM_DESTROY: lambda *a: win32gui.PostQuitMessage(0) or 0,
+                      win32con.WM_COMMAND: lambda h, m, wp, lp: (clicks.append(lp) if not wp >> 16 else None) or 0}
     atom = win32gui.RegisterClass(wc)
     top = win32gui.CreateWindowEx(0x08000000, atom, "PCC readonly fixture", win32con.WS_OVERLAPPEDWINDOW, 60, 60, 420, 300, 0, 0, wc.hInstance, None)
 
@@ -39,6 +40,7 @@ def window():
         box[name] = win32gui.CreateWindowEx(0, "Button", name, win32con.WS_CHILD | win32con.WS_VISIBLE | style, 10, y, 120, 26, top, 0, wc.hInstance, None)
     box["lines"] = win32gui.CreateWindowEx(0x200, "Edit", "\r\n".join(f"line {i}" for i in range(40)), win32con.WS_CHILD | win32con.WS_VISIBLE | 0x0004,
                                            270, 10, 130, 70, top, 0, wc.hInstance, None)       # multiline, no scroll bar
+    box["label"] = win32gui.CreateWindowEx(0, "Static", "a link", win32con.WS_CHILD | win32con.WS_VISIBLE | 0x0100, 140, 200, 100, 26, top, 0, wc.hInstance, None)
     win32gui.ShowWindow(top, win32con.SW_SHOWNOACTIVATE)
     win32gui.SetWindowPos(top, win32con.HWND_BOTTOM, 0, 0, 0, 0, win32con.SWP_NOMOVE | win32con.SWP_NOSIZE | win32con.SWP_NOACTIVATE)
     ready.set()
@@ -122,6 +124,18 @@ try:
         before = first()
         said = actions.scroll(hwnd, 99, direction)
         check(f"a multiline box without scroll bar scrolls {direction}", said.startswith("ok") and moved(before, first()), f"{said} | {before} -> {first()}")
+    button = [i for i, it in core._state[box["top"]]["items"].items() if getattr(it.ctrl, "NativeWindowHandle", None) == box["button"]]
+    clicks.clear()
+    said = server.RAW["click"](hwnd, str(button[0])) if button else "not listed"
+    time.sleep(0.5)
+    check("a button that changes nothing on screen is pressed once", clicks.count(box["button"]) == 1, f"{clicks.count(box['button'])} presses | {said}")
+    from types import SimpleNamespace as NS
+    inside = lambda owner: core.Item("hyperlink", "a link", (0, 0, 0, 0), NS(NativeWindowHandle=0, GetParentControl=lambda: NS(NativeWindowHandle=owner)), "uia", True)
+    l, t = win32gui.GetWindowRect(box["top"])[:2]
+    r = win32gui.GetWindowRect(box["label"])
+    with __import__("unittest.mock").mock.patch.object(core, "live_rel", return_value=(r[0] - l, r[1] - t, r[2] - l, r[3] - t)):
+        check("a link inside a standard label is not pressed twice", core.heard_the_mouse(box["top"], inside(box["label"])))
+        check("an element of another window drawn there may still be retried", not core.heard_the_mouse(box["top"], inside(box["normal"])))
 finally:
     win32gui.PostMessage(box["top"], win32con.WM_CLOSE, 0, 0)
     thread.join(3)
