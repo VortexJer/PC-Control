@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import Mock, PropertyMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from pc_control import core
+from pc_control import actions, core
 
 
 def control(kind, name="", value=None, ranged=None):
@@ -262,7 +262,54 @@ class ValueControlsTests(unittest.TestCase):
                             self.assertEqual(core.row_cells(row, "Account"), "")
 
 
-def live(executable, positions=False, privacy=False):
+    def test_document_and_confirmation_privacy(self):
+        cases = [({}, None, 0, False), ({"Name": "API key"}, None, 0, True),
+                 ({"AutomationId": "api_key"}, None, 0, True), ({"HelpText": "PIN"}, None, 0, True),
+                 ({"IsPassword": True}, None, 0, True), ({}, None, 0x20, True),
+                 ({"HelpText": "PIN"}, "AutomationId", 0, True),
+                 ({"Name": "API key"}, "HelpText", 0, True), ({}, "HelpText", 0, False)]
+        modes = [("text", "DocumentControl", "richedit50w", None),
+                 ("value", "EditControl", "edit", "public value"),
+                 ("native", "EditControl", "edit", None),
+                 ("typing", "EditControl", "edit", "public value"),
+                 ("choice", "ComboBoxControl", "combobox", "public value"),
+                 ("selection", "ListControl", "listbox", None)]
+        for mode, kind, cls, value in modes:
+            for properties, missing, style, secret in cases:
+                if style and cls != "edit":
+                    continue
+                with self.subTest(mode=mode, properties=properties, missing=missing), ExitStack() as stack:
+                    c = control(kind, "Search", value)
+                    for key, data in properties.items():
+                        setattr(c, key, data)
+                    text = SimpleNamespace(DocumentRange=SimpleNamespace(GetText=Mock(return_value="public value")))
+                    c.GetTextPattern.return_value = text if mode == "text" else None
+                    c.GetSelectionPattern.return_value.GetSelection.return_value = [SimpleNamespace(Name="public value")]
+                    if missing:
+                        unavailable = PropertyMock(side_effect=RuntimeError("Metadata unavailable"))
+                        stack.enter_context(patch.object(type(c), missing, unavailable, create=True))
+                    stack.enter_context(patch.object(core, "_native", return_value=(101, cls)))
+                    stack.enter_context(patch.object(core.win32gui, "GetWindowLong", return_value=style))
+                    stack.enter_context(patch.object(actions.time, "sleep"))
+                    native = stack.enter_context(patch.object(actions, "_wm_text", return_value="public value"))
+                    if mode == "typing":
+                        result = core._read_back(c, "public value", True, wait_s=0)
+                    elif mode in ("choice", "selection"):
+                        result = actions._readback(c, "public value")
+                    else:
+                        result = actions._ctrl_text(c)
+                    if secret:
+                        self.assertIn(result, (None, ""))
+                        c.GetTextPattern.assert_not_called()
+                        c.GetValuePattern.assert_not_called()
+                        c.GetLegacyIAccessiblePattern.assert_not_called()
+                        c.GetSelectionPattern.assert_not_called()
+                        native.assert_not_called()
+                    else:
+                        self.assertIn("public value", result)
+
+
+def live(executable, positions=False, privacy=False, readers=False):
     executable = Path(executable).resolve(strict=True)
     hwnd = core.win32gui.FindWindow(None, "PCC casos nativos")
     assert hwnd, "The existing native fixture is not open; do not launch or restore it here"
@@ -309,7 +356,7 @@ def live(executable, positions=False, privacy=False):
         assert core.win32gui.GetWindowRect(hwnd) == before_rect, "Fixture geometry changed"
         assert core.win32gui.GetWindowPlacement(hwnd) == before_placement, "Fixture state changed"
         print("native positions verification passed (cached resize only; real window unchanged)")
-    if privacy:
+    if privacy or readers:
         public = [it for it in items if it.name == "Nombre"]
         protected = [it for it in items if it.name == "Clave"]
         assert len(public) == 1 and len(protected) == 1, "Missing privacy fixture controls"
@@ -321,11 +368,22 @@ def live(executable, positions=False, privacy=False):
             expected = "" if reference[name] is None else str(reference[name]).strip()[:60]
             assert len(combo) == 1 and combo[0].value == expected, (name, "Public choice was lost")
         print("native edit privacy verification passed")
+        if readers:
+            expected = reference["Nombre"]
+            actual = actions._ctrl_text(public[0].ctrl)
+            assert (actual or "").strip() == expected.strip(), "Public document reader changed its value"
+            assert "now contains" in core._read_back(public[0].ctrl, expected, True, wait_s=0, expected=expected)
+            assert "now shows it" in actions._readback(public[0].ctrl, expected)
+            assert actions._ctrl_text(protected[0].ctrl) is None
+            assert core._read_back(protected[0].ctrl, "", True, wait_s=0) == ""
+            assert actions._readback(protected[0].ctrl, "") == ""
+            print("native confirmation privacy verification passed")
     print("live native control verification passed")
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 3 and sys.argv[1] in ("--live", "--changes", "--positions", "--privacy", "--secrets"):
+    if len(sys.argv) == 3 and sys.argv[1] in (
+            "--live", "--changes", "--positions", "--privacy", "--secrets", "--readers"):
         if sys.argv[1] == "--changes":
             suite = unittest.TestSuite([ValueControlsTests("test_changes_uses_same_readers"),
                                         ValueControlsTests("test_native_dates")])
@@ -351,14 +409,19 @@ if __name__ == "__main__":
             result = unittest.TextTestRunner(verbosity=0).run(suite)
             if not result.wasSuccessful():
                 raise SystemExit(1)
+        if sys.argv[1] == "--readers":
+            suite = unittest.TestSuite([ValueControlsTests("test_document_and_confirmation_privacy")])
+            result = unittest.TextTestRunner(verbosity=0).run(suite)
+            if not result.wasSuccessful():
+                raise SystemExit(1)
         live(sys.argv[2], positions=sys.argv[1] == "--positions",
-             privacy=sys.argv[1] in ("--privacy", "--secrets"))
+             privacy=sys.argv[1] in ("--privacy", "--secrets"), readers=sys.argv[1] == "--readers")
         if sys.argv[1] == "--changes":
             print("native change comparison verification passed")
         if sys.argv[1] == "--secrets":
             print("native secret readers verification passed")
     elif len(sys.argv) != 1:
-        raise SystemExit("Usage: test_value_controls.py [--live|--changes|--positions|--privacy|--secrets EXE]")
+        raise SystemExit("Usage: test_value_controls.py [--live|--changes|--positions|--privacy|--secrets|--readers EXE]")
     else:
         suite = unittest.defaultTestLoader.loadTestsFromTestCase(ValueControlsTests)
         result = unittest.TextTestRunner(verbosity=0).run(suite)

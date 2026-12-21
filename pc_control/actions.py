@@ -222,11 +222,8 @@ def _wm_text(nh):
 
 def _ctrl_text(c):
     """Text of one element: its text pattern (documents, pages), its value (fields) or its own window text (classic edits)."""
-    try:
-        if c.IsPassword or core.secret_name(c.Name, c.AutomationId, c.HelpText):          # never a password or a field that holds a secret
-            return None
-    except Exception:
-        pass
+    if core.is_secret_field(core.Item("field", "", (0, 0, 0, 0), c)):
+        return None
     try:
         tp = c.GetTextPattern()
         if tp:
@@ -801,6 +798,8 @@ def _native_options(nh, combo):
 
 
 def _readback(ctrl, text):
+    if core.is_secret_field(core.Item("field", "", (0, 0, 0, 0), ctrl)):
+        return ""
     time.sleep(0.1)
     v = core.field_value(ctrl)
     if not v:                                        # a list box publishes an empty value: its selection says what is chosen

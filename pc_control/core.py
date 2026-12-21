@@ -2341,6 +2341,8 @@ def notify_combo_edit(edit):
 
 def _read_back(ctrl, text, replace, wait_s=1.2, expected=None):
     """After typing into a field, read what it contains and say whether the typed text is really there (empty if it cannot be read)."""
+    if is_secret_field(Item("field", "", (0, 0, 0, 0), ctrl)):
+        return ""
     v = field_value(ctrl)
     if v is None:
         if expected is not None and wait_s > 0:
