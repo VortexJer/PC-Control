@@ -1,0 +1,98 @@
+"""Multiword application aliases consume their name, not the caller's arguments. No windows are opened."""
+from contextlib import ExitStack
+import os
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from pc_control import apps
+
+
+class AliasTests(unittest.TestCase):
+    def test_aliases_keep_only_explicit_arguments(self):
+        names = [name for name in apps.ALIASES if " " in name]
+        suffixes = ("", ' "C:/own notes/example.txt"', '\t--new-window "C:/own notes"')
+        for backend in ("PATH", "App Paths (registry)"):
+            for name in names:
+                target = apps.ALIASES[name]
+                program = f"C:/Installed Apps/{target}.exe"
+                for suffix in suffixes:
+                    with self.subTest(backend=backend, name=name, suffix=suffix), ExitStack() as stack:
+                        stack.enter_context(patch.object(apps.os.path, "isfile", return_value=False))
+                        stack.enter_context(patch.object(apps.os.path, "isdir", return_value=False))
+                        stack.enter_context(patch.object(apps, "start_menu_shortcuts", return_value={}))
+                        stack.enter_context(patch.object(apps, "store_apps", return_value={}))
+                        lookup = lambda value: program if value in (target, target + ".exe") else None
+                        stack.enter_context(patch.object(apps.shutil, "which",
+                                                        side_effect=lookup if backend == "PATH" else lambda _: None))
+                        stack.enter_context(patch.object(apps, "_app_paths",
+                                                        side_effect=lookup if backend != "PATH" else lambda _: None))
+                        command = f"  {name.upper()}{suffix}  "
+                        self.assertEqual(apps.resolve(command),
+                                         (f'"{program}" {suffix.strip()}'.strip(), backend, target))
+
+    def test_quoted_alias_keeps_its_arguments(self):
+        lookup = lambda value: "C:/Tools/code.cmd" if value == "code" else None
+        with patch.object(apps.shutil, "which", side_effect=lookup), \
+             patch.object(apps, "_app_paths", return_value=None):
+            self.assertEqual(apps.resolve('"visual studio code" --new-window'),
+                             ('"C:/Tools/code.cmd" --new-window', "PATH", "code"))
+
+    def test_existing_paths_are_not_aliases(self):
+        with tempfile.TemporaryDirectory() as directory:
+            executable = Path(directory) / "bloc de notas.exe"
+            executable.touch()
+            command = f'"{executable}" --own-argument'
+            self.assertEqual(apps.resolve(command), (command, "as written", "bloc de notas"))
+
+    def test_complete_installed_name_takes_precedence_over_alias_prefix(self):
+        name = "Visual Studio Code - Insiders"
+        for backend in ("shortcut", "Store"):
+            with self.subTest(backend=backend), ExitStack() as stack:
+                stack.enter_context(patch.object(apps.shutil, "which",
+                                                side_effect=lambda n: "C:/code.cmd" if n == "code" else None))
+                stack.enter_context(patch.object(apps, "_app_paths", return_value=None))
+                lnks = {name.casefold(): "own.lnk"} if backend == "shortcut" else {}
+                store = {name.casefold(): "Own.Code_123!App"} if backend == "Store" else {}
+                stack.enter_context(patch.object(apps, "start_menu_shortcuts", return_value=lnks))
+                stack.enter_context(patch.object(apps, "store_apps", return_value=store))
+                stack.enter_context(patch.object(apps, "_shortcut_target", return_value=("C:/Insiders.exe", "")))
+                expected = ('"C:/Insiders.exe"', "Start menu shortcut", "insiders")
+                if backend == "Store":
+                    expected = ('explorer.exe "shell:AppsFolder\\Own.Code_123!App"', "Store app", "explorer")
+                self.assertEqual(apps.resolve(name), expected)
+
+    def test_missing_or_nonmatching_names_are_not_guessed(self):
+        with ExitStack() as stack:
+            stack.enter_context(patch.object(apps.shutil, "which", return_value=None))
+            stack.enter_context(patch.object(apps, "_app_paths", return_value=None))
+            stack.enter_context(patch.object(apps, "start_menu_shortcuts", return_value={}))
+            stack.enter_context(patch.object(apps, "store_apps", return_value={}))
+            for command in ("", "vs codec", '"unfinished', "visual studio code"):
+                with self.subTest(command=command):
+                    self.assertEqual(apps.resolve(command), (command, "", None))
+
+
+def installed_check():
+    for name in ("bloc de notas", "explorador de archivos"):
+        for suffix in ("", ' "C:/pc-control-own-nonexistent-argument.txt"'):
+            resolved, how, executable = apps.resolve(name + suffix)
+            program, arguments = apps.split(resolved)
+            assert os.path.isfile(program), (name, resolved, how)
+            assert executable == apps.ALIASES[name], (name, executable)
+            assert arguments == suffix.strip(), (name, arguments)
+            print(f"Installed {name}: {how}; arguments={arguments!r}")
+    print("installed alias verification passed")
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["--installed"]:
+        installed_check()
+    else:
+        result = unittest.main(exit=False)
+        if result.result.wasSuccessful():
+            print("application alias verification passed")
+        sys.exit(not result.result.wasSuccessful())

@@ -116,7 +116,17 @@ def resolve(command):
                 return (f'"{program}" "{path}" {rest}'.strip(), "opened with its program",
                         os.path.splitext(os.path.basename(program))[0].lower())
         return command, "as written", os.path.splitext(os.path.basename(exe))[0].lower()
-    alias = ALIASES.get(command.strip().casefold()) or ALIASES.get(low)
+    full = command.strip().casefold()
+    alias_name = next((name for name in sorted(ALIASES, key=len, reverse=True)
+                       if full == name or (full.startswith(name) and full[len(name):len(name) + 1].isspace())), None)
+    lnks = apps = None
+    if alias_name and " " in alias_name and full != alias_name:
+        lnks, apps = start_menu_shortcuts(), store_apps()
+        if full in lnks or full in apps:
+            alias_name = None
+    alias = ALIASES.get(alias_name or low)
+    if alias_name:
+        rest = command.strip()[len(alias_name):].strip()
     if alias and alias.endswith(":"):
         return f'explorer.exe "{alias}"', f"settings page {alias}", "explorer"
     names = [low, alias] if alias else [low]
@@ -128,14 +138,15 @@ def resolve(command):
             ap = _app_paths(cand)
             if ap:
                 return f'"{ap}" {rest}'.strip(), "App Paths (registry)", os.path.splitext(os.path.basename(ap))[0].lower()
-    full = command.strip().casefold()
-    lnks = start_menu_shortcuts()
+    if lnks is None:
+        lnks = start_menu_shortcuts()
     for key in (full, low, alias or ""):
         if key and key in lnks:
             t = _shortcut_target(lnks[key])
             if t:
                 return f'"{t[0]}" {t[1]} {rest if key != full else ""}'.strip(), "Start menu shortcut", os.path.splitext(os.path.basename(t[0]))[0].lower()
-    apps = store_apps()
+    if apps is None:
+        apps = store_apps()
     for key in (full, low):
         if key in apps:
             return f'explorer.exe "shell:AppsFolder\\{apps[key]}"', "Store app", "explorer"
