@@ -1100,8 +1100,8 @@ def _look(hwnd, mode, edge):
                        "messages to the client (your mouse and keyboard are not used)")
     if mini:
         rect = (0, 0, 0, 0)
-    img = None if mini else grab(hwnd, rect)
-    if img is None and not mini:
+    img = None if mini or mode == "uia" else grab(hwnd, rect)
+    if img is None and not mini and mode != "uia":
         res["note"] = (res["note"] + " | " if res.get("note") else "") + "capture not available (black/protected window)"
     iw, ih = fit(w, h, edge); img_tok = img_cost(iw, ih)
     res["image_cost"] = img_tok
@@ -1146,7 +1146,7 @@ def _look(hwnd, mode, edge):
     # 1) Windows tree (free and exact)
     uia = tree(hwnd, rect); known = uia
     adequate = sum(1 for i in uia if i.clickable) >= 4 and sum(len(i.name) for i in uia) >= 40
-    items, kind = (uia if adequate else []), "uia"
+    items, kind = (uia if adequate or mode == "uia" or img is None else []), "uia"
     blind = content = 0; zones = []
     if img is not None and items:
         blind, content, zones = blind_cells(img, items)
