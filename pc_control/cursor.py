@@ -39,10 +39,18 @@ def speed(name="CURSOR_SPEED", default="1.5"):
         return float(default)
 
 
+def glide(p):
+    """Easing of the pointer and the bar: a soft start (no sudden jump into full speed) and a longer, softer arrival. p, result in 0..1."""
+    p = max(0.0, min(1.0, p)); smooth = p * p * (3 - 2 * p)
+    return 0.7 * smooth + 0.3 * (1 - (1 - p) ** 3)
+
+
 def caret_speed():
     return speed("CARET_SPEED", "3")
 LINGER = 1.6            # an indicator (pointer or bar) is shown for AT LEAST this long before yielding to the other: typing is very fast
 # RING_S, FADE_IN, FADE_OUT: duration of the click ring and of the fades (s)
+try: _winmm = ctypes.windll.winmm
+except Exception: _winmm = None
 ORANGE, WHITE, DARK = (255, 122, 26), (255, 255, 255), (24, 24, 28)
 TITLES = {"pointer": "pc-control-cursor", "caret": "pc-control-caret", "note": "pc-control-note", "mark": "pc-control-mark"}
 
@@ -414,7 +422,7 @@ class ClaudeCursor:
         P, C, N, M = new_layer(), new_layer(), new_layer(), new_layer()
         M.update(until=0.0, data=None)
         P.update(pos=None, frm=(0, 0), to=(0, 0), t0=0.0, dur=0.3, travel=False, click=False, ring_t0=0.0, s=1.0)
-        C.update(pos=None, to=(0, 0), h=22, s=1.0)
+        C.update(pos=None, to=(0, 0), h=22, s=1.0, frm=(0, 0), t0=0.0, dur=0.2)
         N.update(until=0.0, data=None, s=1.0)
         cache = {}
 
@@ -454,6 +462,7 @@ class ClaudeCursor:
             for w in wins.values(): w.hide()
 
         self.ready.set()
+        fine_timer = [False]
         last = time.time()
         while True:
             win32gui.PumpWaitingMessages()
@@ -482,7 +491,10 @@ class ClaudeCursor:
                             C["arrived"].set()
                         C["arrived"] = ev
                         fresh = (not C["on"]) or C["owner"] != own or C["pos"] is None
-                        C.update(on=True, owner=own, s=s, h=hh, to=(x, y), closing=False, dirty=True)
+                        frm = C["pos"] if (C["pos"] is not None and not fresh) else (x, y)
+                        dist = abs(x - frm[0]) + abs(y - frm[1])
+                        C.update(on=True, owner=own, s=s, h=hh, to=(x, y), closing=False, dirty=True, frm=frm, t0=now,
+                                 dur=(0.12 + min(dist, 500) / 1800.0) * 3.0 / caret_speed())          # timed glide: starts and ends gently
                         if fresh: C["pos"] = (x, y); C["a"] = 0.0                       # entrance: fades in
                         wins["caret"].set_owner(own); C["org"] = origin(own) if own else None
                         C["t_cmd"] = now; C["close_at"] = None
@@ -554,7 +566,7 @@ class ClaudeCursor:
                     L["d"] = (dx, dy); L["dirty"] = True
                 if name == "pointer":
                     if P["travel"]:
-                        p = min(1.0, (now - P["t0"]) / P["dur"]); e = 1 - (1 - p) ** 3                      # slows down on arrival
+                        p = min(1.0, (now - P["t0"]) / P["dur"]); e = glide(p)                      # gentle start, slows down on arrival
                         (x0, y0), (x1, y1) = P["frm"], P["to"]
                         mx, my = (x0 + x1) / 2 + (y0 - y1) * 0.12, (y0 + y1) / 2 + (x1 - x0) * 0.12           # curve like a real hand
                         P["pos"] = ((1 - e) ** 2 * x0 + 2 * (1 - e) * e * mx + e ** 2 * x1, (1 - e) ** 2 * y0 + 2 * (1 - e) * e * my + e ** 2 * y1)
@@ -578,13 +590,13 @@ class ClaudeCursor:
                     w.present(x - HOT + off + dx, y - HOT + off * 0.7 + dy, cache[k], SIZE, SIZE, L["a"]); P["dirty"] = False
                 elif name == "caret":
                     (cx, cy), (tx, ty) = C["pos"], C["to"]
-                    if abs(tx - cx) + abs(ty - cy) > 0.4:                                                  # slides to its place (no jumping)
-                        f = 1 - (0.62 ** (dt * caret_speed() / 0.012)); C["pos"] = (cx + (tx - cx) * f, cy + (ty - cy) * f); C["dirty"] = True
-                    elif C["pos"] != C["to"]:
-                        C["pos"] = C["to"]; C["dirty"] = True
+                    if C["pos"] != C["to"]:                                                                # glides to its place (no jumping), same time-based curve as the pointer
+                        p = min(1.0, (now - C["t0"]) / max(C["dur"], 0.001)); (fx, fy) = C["frm"]
+                        e = glide(p); C["pos"] = (fx + (tx - fx) * e, fy + (ty - fy) * e) if p < 1.0 else (tx, ty); C["dirty"] = True
                     if abs(tx - C["pos"][0]) + abs(ty - C["pos"][1]) <= 3 and C.get("arrived") is not None:
                         C["arrived"].set(); C["arrived"] = None                                          # at the field: the typing goes out
                     x, y = C["pos"]; s, hh = C["s"], C["h"]
+                    C["travel"] = C["pos"] != C["to"]                      # while gliding the colour is kept (sampling the screen per frame made the bar jerky)
                     refresh_palette(C, x + dx, y + dy, [(-20 * s, -hh / 2), (-20 * s, 0), (-20 * s, hh / 2), (20 * s, -hh / 2), (20 * s, 0), (20 * s, hh / 2)], now)
                     if not C["dirty"]: continue
                     k = ("c", round(s * 20), hh, C["pal"])
@@ -598,7 +610,12 @@ class ClaudeCursor:
             # walks the app's tree (they are owned by it, so the walk asks them too). A sent message waits until this thread looks at
             # its queue, so each wait here was added to EVERY query: the walk took 2.2x longer (783 ms vs 357 ms). A message wait
             # answers them at once.
-            win32event.MsgWaitForMultipleObjects([], False, 12 if (P["on"] or C["on"] or N["on"] or M["on"]) else 50, win32con.QS_ALLINPUT)
+            busy = bool(P["on"] or C["on"] or N["on"] or M["on"])
+            if busy != fine_timer[0]:
+                fine_timer[0] = busy                                                              # 15.6 ms ticks made frames arrive uneven (jerky); 1 ms only while shown
+                try: (_winmm.timeBeginPeriod if busy else _winmm.timeEndPeriod)(1)
+                except Exception: pass
+            win32event.MsgWaitForMultipleObjects([], False, 8 if (P["on"] or C["on"] or N["on"] or M["on"]) else 50, win32con.QS_ALLINPUT)
 
 
 CURSOR = ClaudeCursor()
