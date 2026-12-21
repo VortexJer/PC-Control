@@ -318,11 +318,29 @@ def anticheat_dir(exe_path):
     return None
 
 
+def _image_path(pid):
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.OpenProcess.argtypes, k.OpenProcess.restype = [W.DWORD, W.BOOL, W.DWORD], W.HANDLE
+    k.QueryFullProcessImageNameW.argtypes = [W.HANDLE, W.DWORD, W.LPWSTR, ctypes.POINTER(W.DWORD)]
+    k.CloseHandle.argtypes = [W.HANDLE]
+    h = k.OpenProcess(0x1000, False, int(pid))                                 # PROCESS_QUERY_LIMITED_INFORMATION
+    if not h:
+        return ""
+    try:
+        buf, n = ctypes.create_unicode_buffer(32768), W.DWORD(32768)
+        return buf.value if k.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(n)) else ""
+    finally:
+        k.CloseHandle(h)
+
+
 def anticheat(pid):
-    """The anti-cheat loaded in (or shipped with) process pid, or None. Cached per pid."""
-    if pid in _AC:
-        return _AC[pid]
-    found = None
+    """The anti-cheat loaded in (or shipped with) process pid, or None. A "yes" is remembered; a "no" only for a moment: a game
+    loads its anti-cheat after it starts, and right at start its module list cannot be read at all."""
+    seen = _AC.get(pid)
+    if seen and (seen[0] or time.monotonic() - seen[1] < 1):
+        return seen[0]
+    path = _image_path(pid)                                      # readable from the first instant, unlike the modules
+    found = anticheat_dir(path) if path else None
     k = ctypes.WinDLL("kernel32", use_last_error=True)
     class ME(ctypes.Structure):
         _fields_ = [("dwSize", W.DWORD), ("th32ModuleID", W.DWORD), ("th32ProcessID", W.DWORD), ("GlblcntUsage", W.DWORD),
@@ -330,19 +348,16 @@ def anticheat(pid):
                     ("szModule", ctypes.c_wchar * 256), ("szExePath", ctypes.c_wchar * 260)]
     k.CreateToolhelp32Snapshot.restype = W.HANDLE
     snap = k.CreateToolhelp32Snapshot(0x8 | 0x10, int(pid))                  # TH32CS_SNAPMODULE | SNAPMODULE32
-    exe = ""
     if snap and snap != W.HANDLE(-1).value:
         try:
             me = ME(); me.dwSize = ctypes.sizeof(ME)
             ok = k.Module32FirstW(snap, ctypes.byref(me))
             while ok:
-                exe = exe or me.szExePath
                 found = found or _mark(me.szModule)
                 ok = k.Module32NextW(snap, ctypes.byref(me))
         finally:
             k.CloseHandle(snap)
-    found = found or (anticheat_dir(exe) if exe else None)
-    _AC[pid] = found
+    _AC[pid] = (found, time.monotonic())
     return found
 
 
