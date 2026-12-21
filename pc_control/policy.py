@@ -140,6 +140,8 @@ def follow_mode():
     Codex: Full Access in /permissions (no sandbox, like Claude's --dangerously-skip-permissions) -> bypass; anything else -> auto."""
     if envvars.get("CLIENT") == "codex":
         return "bypass" if CODEX["full_access"] else "auto"
+    if envvars.get("CLIENT", "claude") not in ("", "claude"):       # other clients: Claude Code's recorded mode says nothing
+        return "auto"
     try:
         from . import perm
         pm = perm.cc_mode().strip().lower()

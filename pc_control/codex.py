@@ -166,7 +166,8 @@ def uninstall(keep_data=False, runner=None):
     # Permissions and runtime data may still be used by Claude; removing one client must not erase them.
     log = [cli._t("Codex MCP registration, managed instructions and owned skill removed",
                   "registro MCP de Codex e instrucciones propias eliminados")]
-    if os.path.exists(cli._paths()["record"]):
+    from . import clients
+    if os.path.exists(cli._paths()["record"]) or clients.installed():
         return log + [cli._t("shared ~/.pc-control runtime data kept (used by Claude Code)",
                              "datos compartidos de ~/.pc-control conservados (usados por Claude Code)")]
     return log + cli.remove_runtime(keep_data)

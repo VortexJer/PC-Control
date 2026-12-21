@@ -18,7 +18,7 @@ is visible), user (only if the user is in the app: appears when they enter, disa
 import ctypes, ctypes.wintypes as wt, math, os, queue, threading, time
 import numpy as np
 from PIL import Image, ImageDraw
-from . import envvars, visuals
+from . import envvars, visuals, brand
 
 SIZE, HOT = 176, 88                                   # roomy canvas: fits the pointer and its ring up to ~3x scale
 EX = 0x00080000 | 0x00000020 | 0x08000000 | 0x00000080   # LAYERED | TRANSPARENT | NOACTIVATE | TOOLWINDOW (NOT topmost: it follows its window)
@@ -141,7 +141,16 @@ def accent():
     forced = envvars.get("ACCENT", "").strip().lower()
     if forced in ACCENTS:
         return ACCENTS[forced]
-    return ACCENTS["cyan" if envvars.get("CLIENT", "").strip().lower() == "codex" else "orange"]
+    colour = brand.BRANDS[brand.client()][1]
+    return ACCENTS[colour] if colour in ACCENTS else _accent_from(brand.BRANDS[brand.client()][3])
+
+
+def _accent_from(base):
+    """The same adaptation as the hand-tuned accents, for any client colour: lighter on dark, deeper on light, another hue on itself."""
+    mix = lambda to, k: tuple(round(c + (to - c) * k) for c in base)
+    return {"base": base, "dark": mix(255, .18), "mid": base, "light": mix(0, .18),
+            "alt": (255, 106, 0) if base[2] > base[0] else (0, 132, 255),
+            "clash": lambda r, g, b: abs(r - base[0]) + abs(g - base[1]) + abs(b - base[2]) < 120}
 
 
 def accent_base():

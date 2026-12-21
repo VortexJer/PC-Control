@@ -514,6 +514,9 @@ def reinstall(runner=None, client=None):
     if client == "codex":
         from . import codex
         return codex.reinstall(runner)
+    from . import clients
+    if client in clients.CLIENTS:
+        return clients.reinstall()
     rec = _load(_paths()["record"], {})
     old = _load(os.path.join(claude_home(), LEGACY_RECORDS[0]), {})
     mode = rec.get("mode") or {"auto": "follow"}.get(old.get("mode"), old.get("mode")) or "follow"
@@ -523,11 +526,14 @@ def reinstall(runner=None, client=None):
     log = []
     from . import codex
     has_codex = os.path.exists(codex.paths()["record"])
-    if rec or old or not has_codex or client == "claude":
+    others = clients.installed()
+    if rec or old or not (has_codex or others) or client == "claude":
         log += healed + install(mode, rec.get("scope") or old.get("scope") or "user", bool(rec.get("allow_added") or old.get("allow_added")),
                                **({"runner": runner} if runner else {}))
     if has_codex and client is None:
         log += codex.reinstall()
+    if client is None:
+        log += clients.reinstall()
     return log
 
 
@@ -565,6 +571,8 @@ def _registered_launchers():
     try:
         from . import codex
         files.append(os.path.join(os.path.dirname(codex.paths()["record"]), "config.toml"))
+        from . import clients
+        files += [rec.get("config", "") for rec in clients.installed().values()]
     except Exception:
         pass
     out = set()
@@ -716,10 +724,11 @@ def uninstall(keep_data=False, scope="user", runner=run_claude):
     if os.path.exists(pth["record"]):
         os.remove(pth["record"])
     from . import codex
-    shared = os.path.exists(codex.paths()["record"])
+    from . import clients
+    shared = os.path.exists(codex.paths()["record"]) or bool(clients.installed())
     if shared:
-        log.append(_t("shared runtime data kept: Codex is still installed",
-                      "datos compartidos conservados: Codex sigue instalado"))
+        log.append(_t("shared runtime data kept: another client is still installed",
+                      "datos compartidos conservados: otro cliente sigue instalado"))
     if not shared:
         log += remove_runtime(keep_data)
     log.append(_t("done. To remove the package itself: pip uninstall {dist}",
@@ -824,9 +833,11 @@ def main(argv=None):
     ri = sub.add_parser("reinstall", help=_t(
         "install again with the recorded settings (what update runs after getting the new code)",
         "reinstalar con la configuración guardada (usado tras actualizar el código)"))
-    ri.add_argument("--client", choices=["claude", "codex"], default=None)
+    from . import clients
+    every = ["claude", "codex", *clients.CLIENTS]
+    ri.add_argument("--client", choices=every, default=None)
     for parser in (i, u, sub.choices["status"]):
-        parser.add_argument("--client", choices=["claude", "codex"], default="claude", help=_t(
+        parser.add_argument("--client", choices=every, default="claude", help=_t(
             "MCP client to configure (default: claude)", "cliente MCP que configurar (predeterminado: claude)"))
     a = ap.parse_args(argv)
     try:
@@ -834,18 +845,24 @@ def main(argv=None):
             if a.client == "codex":
                 from . import codex
                 print("\n".join(codex.install(a.mode, a.scope, a.allow_reads)))
+            elif a.client in clients.CLIENTS:
+                print("\n".join(clients.install(a.client, a.mode)))
             else:
                 print("\n".join(install(a.mode, a.scope, a.allow_reads)))
         elif a.cmd == "uninstall":
             if a.client == "codex":
                 from . import codex
                 print("\n".join(codex.uninstall(a.keep_data)))
+            elif a.client in clients.CLIENTS:
+                print("\n".join(clients.uninstall(a.client, a.keep_data)))
             else:
                 print("\n".join(uninstall(a.keep_data)))
         elif a.cmd == "status":
             if a.client == "codex":
                 from . import codex
                 state = codex.status()
+            elif a.client in clients.CLIENTS:
+                state = clients.status(a.client)
             else:
                 state = status()
             labels = {"client": "cliente", "registered": "registrado", "connected": "conectado", "mode": "modo",

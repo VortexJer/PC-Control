@@ -330,7 +330,7 @@ def tool(fn):
                     raise ToolError("The user did NOT give permission: it is not executed. Do not insist or try to work around it.")
                 return _branded(await asyncio.to_thread(inner, *a, **k, confirm=True))
         except ToolError as e:
-            if brand.client() == "codex":
+            if brand.client() != "claude":
                 raise ToolError(brand.text(str(e))) from None
             raise
     sig = inspect.signature(fn)
