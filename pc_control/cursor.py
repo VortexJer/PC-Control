@@ -549,7 +549,8 @@ class ClaudeCursor:
                 hide_now = should_hide(mode(), alive, iconic, vis, on_user)
                 if hide_now and L.get("arrived") is not None:              # nobody can see it: the action does not wait for it
                     L["arrived"].set(); L["arrived"] = None
-                resting = name == "pointer" and not P["travel"] and not P["ring_t0"] and now - P.get("t_cmd", now) > REST_AFTER
+                resting = (name == "pointer" and not P["travel"] and not P["ring_t0"] and now - P.get("t_cmd", now) > REST_AFTER) or \
+                          (name == "caret" and C["pos"] == C["to"] and now - C.get("t_cmd", now) > REST_AFTER)       # the idle bar dims like the idle pointer
                 want = 0.0 if (hide_now or L["closing"]) else (255.0 * REST_ALPHA if resting else 255.0)
                 step = 255.0 * dt * (caret_speed() if name == "caret" else speed()) / (FADE_IN if want > L["a"] else FADE_OUT)
                 a2 = min(want, L["a"] + step) if want > L["a"] else max(want, L["a"] - step)
