@@ -184,7 +184,7 @@ def _adopt_window(args):
         if not title or sum(_page_title(h) == title for h in _browser_windows()) != 1:
             return False
         mine = []
-        for line in str(call("tabs", {}, timeout=5)).splitlines():
+        for line in str(call("tabs", {"fullTitles": True}, timeout=5)).splitlines():
             m = re.match(r"(\d+)\*?\s+(.*) · [^·]*? \[active\]$", line)
             if m and m.group(2).strip() == title:
                 mine.append(int(m.group(1)))
