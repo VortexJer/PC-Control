@@ -35,7 +35,7 @@ try:                                              # mcp >= 2
 except ImportError:                               # mcp 1.x
     from mcp.server.fastmcp import FastMCP, Image, Context
     from mcp.server.fastmcp.exceptions import ToolError
-from . import actions, brand, core, cursor, envvars, office, perm, policy, terminal, squeeze
+from . import actions, brand, core, cursor, envvars, office, perm, policy, terminal, squeeze, web
 from .hidden import DESK, reap_orphans
 
 NOTICE_SECONDS = 10.0                 # how long the notice banner lasts, and how long to wait for the user to put the window back as it was
@@ -310,6 +310,31 @@ def tool(fn):
             _FAST["skip"] = False                                   # never leaks from steps() into the next call
 
     RAW[fn.__name__] = inner                                   # the `steps` tool runs several of these in one call
+    local = inner
+
+    def inner(*a, **k):                                        # a browser tab (web.py) is served by the client's extension
+        if fn.__name__ == "windows" or fn.__name__ in ("open_app", "look", "click", "type", "key", "scroll", "read", "steps", "wait_for"):
+            bound = inspect.signature(fn).bind_partial(*a, **{x: v for x, v in k.items() if x != "confirm"}).arguments
+            if fn.__name__ == "windows":
+                out = local(*a, **k)
+                try:
+                    extra = web.tabs() if web.available() else ""
+                except Exception:
+                    extra = ""
+                words = [w for w in str(bound.get("filter") or "").lower().split("|") if w]
+                extra = "\n".join(l for l in extra.splitlines() if not words or any(w in l.lower() for w in words))
+                return out + ("\n" + extra if extra else "")
+            if web.handles(fn.__name__, bound):
+                try:
+                    r = web.run(fn.__name__, bound, confirm=bool(k.get("confirm")))
+                except policy.NeedsPermission:
+                    raise
+                except (RuntimeError, OSError, PermissionError) as e:
+                    raise ToolError(str(e))
+                if isinstance(r, tuple):
+                    return [Image(data=r[1], format=r[0].split("/")[-1])]
+                return r
+        return local(*a, **k)
 
     def _branded(r):                                           # what the client shows says Codex/cyan under Codex (brand.py)
         if isinstance(r, str):

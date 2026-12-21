@@ -81,6 +81,10 @@ install with the options recorded last time; `pc-control uninstall --keep-data` 
 (options `-Mode`, `-AllowReads`, `-Editable`, `-Client codex`); `update.ps1` and `uninstall.ps1` (`-KeepData`, `-KeepPackage`) do the
 same as the commands above.
 
+**Web pages:** if Claude in Chrome or Codex in Chrome is connected, `open_app` with a web address opens it in the background
+through that extension and the same tools (look, click, type, key, scroll, read) work on the `tab:ID` window it returns. No extra
+tools; without the extension, or in `ask`/`strict` mode, the address opens as before. `PC_CONTROL_WEB=0` turns it off.
+
 **Other agents:** `pc-control install --client antigravity` (or `gemini`, `cursor`, `opencode`, `windsurf`, `vscode`,
 `claude-desktop`, `qwen`, `kiro`) adds one entry to that app's MCP file and keeps a copy of the previous one; `uninstall --client`
 removes only that entry. Each has its own cursor colour and name. A file with comments is not rewritten: you get the lines to paste.
