@@ -721,7 +721,9 @@ def walk_uia(hwnd, rect, budget_s=6.0, max_nodes=2500, offscreen_ok=False):
             except Exception:
                 pass
             if kind == "EditControl" or box:
-                v = None if secret_name(name, it.aid) else field_value(c, editable_only=True)      # a field called "API key" is not read either
+                v = None
+                if not secret_name(name, it.aid) and not is_secret_field(it):
+                    v = field_value(c, editable_only=True)
                 it.value = (v or "").replace("\r", " ").replace("\n", " ").strip()[:80]
             elif kind in ("ComboBoxControl", "CheckBoxControl", "RadioButtonControl"):
                 it.value = state_value(c, kind)                 # what is chosen / ticked: visible in look and in "what changed"
