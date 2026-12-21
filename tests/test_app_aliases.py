@@ -2,6 +2,7 @@
 from contextlib import ExitStack
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -81,6 +82,16 @@ class AliasTests(unittest.TestCase):
                     self.assertEqual(apps.resolve(f"{path} {suffix}"),
                                      (f'"{executable}" {suffix}', "expanded executable path", "own app"))
 
+    def test_unquoted_spaced_executable_paths_are_quoted(self):
+        with tempfile.TemporaryDirectory(prefix="pc-control own path ") as directory:
+            executable = Path(directory) / "own executable.exe"
+            executable.touch()
+            for separator in (" ", "\t"):
+                with self.subTest(separator=separator):
+                    command = str(executable) + separator + '--own-argument "literal value"'
+                    expected = f'"{executable}" --own-argument "literal value"'
+                    self.assertEqual(apps.resolve(command), (expected, "quoted executable path", "own executable"))
+
     def test_missing_or_nonmatching_names_are_not_guessed(self):
         with ExitStack() as stack:
             stack.enter_context(patch.object(apps.shutil, "which", return_value=None))
@@ -145,6 +156,23 @@ def installed_wrapper_check():
     print("installed Chromium wrapper verification passed")
 
 
+def spaced_launch_check():
+    from pc_control import core
+    system = Path(os.environ["SystemRoot"]) / "System32"
+    with tempfile.TemporaryDirectory(prefix="pc-control own native ") as directory:
+        program = Path(directory) / "own lookup.exe"
+        shutil.copyfile(system / "where.exe", program)
+        command = f'{program} /Q cmd.exe'
+        resolved, how, executable = apps.resolve(command)
+        assert core._exe_of(resolved) == str(program), resolved
+        assert core.app_dir(resolved) == directory, (resolved, directory)
+        assert executable == "own lookup" and how == "quoted executable path", (executable, how)
+        result = subprocess.run(resolved, capture_output=True, text=True, timeout=5,
+                                creationflags=subprocess.CREATE_NO_WINDOW)
+        assert result.returncode == 0, (result.returncode, result.stderr)
+    print("spaced executable launch verification passed")
+
+
 if __name__ == "__main__":
     if sys.argv[1:] == ["--installed"]:
         installed_check()
@@ -152,6 +180,8 @@ if __name__ == "__main__":
         expanded_launch_check()
     elif sys.argv[1:] == ["--wrapper"]:
         installed_wrapper_check()
+    elif sys.argv[1:] == ["--spaced"]:
+        spaced_launch_check()
     else:
         result = unittest.main(exit=False)
         if result.result.wasSuccessful():
