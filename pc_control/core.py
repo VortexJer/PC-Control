@@ -2201,7 +2201,7 @@ def type_text(query, text, target=None, replace=False, progress=None):
             if expected_title is not None and expected_title.lstrip("*").strip() != win32gui.GetWindowText(hwnd).lstrip("*").strip():
                 return "did not type: the document/tab title changed since look(); look again and confirm the intended document"
             from . import richedit
-            done = richedit.type_text(nh, text, replace)
+            done = richedit.type_text(nh, text, replace, progress)
             if done is not None:
                 return done
         if nh and "edit" in cls:

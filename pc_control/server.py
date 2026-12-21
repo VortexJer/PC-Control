@@ -1316,7 +1316,7 @@ def type(window: str, target: str = "", text: str = "", replace: bool = False, c
             warn = _ensure_layout(hwnd, hidden, it)
             if warn:
                 raise ToolError(warn)
-        progress = None
+        progress = None; stepped = []
         if it and _cursor_wanted(hwnd, hidden):            # orange typing bar, the size of one line
             s = cursor.scale_for(hwnd)
             wc = core.word_caret(hwnd) if win32gui.GetClassName(hwnd) == "OpusApp" else None        # Word: Claude's point, real position and height
@@ -1324,22 +1324,23 @@ def type(window: str, target: str = "", text: str = "", replace: bool = False, c
                 from . import scintilla
                 wc = scintilla.end_point(it.hwnd)
             if wc:
-                cursor.CURSOR.caret(wc[0], wc[1], h=cursor.caret_height(wc[2], s), scale=s, owner=hwnd).wait(0.6)
-                progress = lambda x, y, hh: cursor.CURSOR.caret(x, y, h=cursor.caret_height(hh, s), scale=s, owner=hwnd)
+                cursor.CURSOR.caret(wc[0], wc[1], h=cursor.line_bar(wc[2], s), scale=s, owner=hwnd).wait(0.6)
+                progress = lambda x, y, hh: (stepped.append(1), cursor.CURSOR.caret(x, y, h=cursor.line_bar(hh, s), scale=s, owner=hwnd))
             else:
                 _, y, x, eh = _screen_point(hwnd, it)
                 cursor.CURSOR.caret(x + 8, y, h=cursor.caret_height(eh, s), scale=s, owner=hwnd).wait(0.6)      # typing starts ON arrival
+                progress = lambda x, y, hh: (stepped.append(1), cursor.CURSOR.caret(x, y, h=cursor.line_bar(hh, s), scale=s, owner=hwnd))
         _recheck_window(hwnd, cat0)                        # after the typing bar's trip: same window, same field, still not a secret
         bad = core.identity_problem(it)
         if bad:
             return f"did not type: {bad}: look again | NOT EXECUTED"
         policy.check_type(policy.mode(), _live_name(it), core.is_secret_field(it), it.aid)
         out = _act(hwnd, hidden, lambda: core.type_text(str(hwnd), text, it.id, replace, progress), roi=it.rect)
-        if progress is None and out.startswith("ok") and _cursor_wanted(hwnd, hidden):
+        if not stepped and out.startswith("ok") and _cursor_wanted(hwnd, hidden):
             end = _typed_end(it)                           # the bar ends right after the last character written, like a real caret
             if end:
                 s = cursor.scale_for(hwnd)
-                cursor.CURSOR.caret(end[0], end[1], h=cursor.caret_height(end[2], s), scale=s, owner=hwnd)
+                cursor.CURSOR.caret(end[0], end[1], h=cursor.line_bar(end[2], s), scale=s, owner=hwnd)
         return (f"(typed into the only text field «{it.name[:30]}») " if target_id is not None else "") + out
     return _on(window, run)
 
@@ -1352,6 +1353,14 @@ def _typed_end(it):
             from . import scintilla
             return scintilla.end_point(it.hwnd)
         nh, cls = core._native(it.ctrl) if it.ctrl is not None else (0, "")
+        if nh and "richedit" in cls:
+            from . import richedit
+            import pythoncom
+            pythoncom.CoInitialize()
+            try:
+                return richedit.caret(nh, richedit._document(nh))
+            finally:
+                pythoncom.CoUninitialize()
         if nh and cls == "edit":
             n = win32gui.SendMessage(nh, win32con.WM_GETTEXTLENGTH, 0, 0)
             if n <= 0:

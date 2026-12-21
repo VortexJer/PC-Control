@@ -112,6 +112,12 @@ def scale_for(hwnd=0):
         return 1.0
 
 
+def line_bar(line_h, s):
+    """Height of the typing bar when the REAL height of the text line is known (the editor says it): the bar is as tall as the text it follows,
+    so it grows and shrinks with the font. line_h is already in screen pixels."""
+    return int(round(max(10 * s, min(64 * s, line_h * 0.95))))
+
+
 def caret_height(element_h, s):
     """Height of the typing bar: that of one line of text, NOT of the element (a whole Word page is not one line).
     If the element is one line (a field, a cell) the bar is ~70% of it; if it is large, a normal line."""
