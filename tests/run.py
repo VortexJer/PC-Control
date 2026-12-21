@@ -19,7 +19,7 @@ import sys
 import time
 
 LIVE = {"store_focus", "libreoffice_live", "excel", "word", "powerpoint", "java_live", "rdp_live", "rawinput_live",
-        "independence", "editor_apps_live"}
+        "independence", "editor_apps_live", "terminal", "packet_type"}
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 
