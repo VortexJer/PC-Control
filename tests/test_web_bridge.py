@@ -6,7 +6,8 @@ os.environ.setdefault("PC_CONTROL_MODE", "auto")
 from pc_control import server, web
 
 PAGE = b"""<!doctype html><meta charset=utf-8><title>pcc-web</title><label>Nombre <input id=n></label><input type=password aria-label=Clave>
-<button onclick="o.textContent='hola '+n.value">Saludar</button><p id=o></p>"""
+<input role=combobox aria-label=Buscar id=q><label>Pais <select id=c><option>Espana</option><option>Francia</option></select></label>
+<button onclick="o.textContent='hola '+n.value+'|'+q.value+'|'+c.value">Saludar</button><p id=o></p>"""
 
 
 class H(http.server.BaseHTTPRequestHandler):
@@ -25,8 +26,10 @@ async def main():
     try:
         assert tab.startswith("tab:") and "Saludar" in r, r
         await server.type(tab, "Nombre", "Ada ñ", ctx=None)
+        await server.type(tab, "Buscar", "camiseta azul", replace=True, ctx=None)      # a search box (role=combobox) takes text
+        await server.type(tab, "Pais", "Francia", ctx=None)                              # a real <select> picks the option
         await server.click(tab, "Saludar", ctx=None)
-        assert "hola Ada ñ" in await server.read(tab, ctx=None)
+        assert "hola Ada ñ|camiseta azul|Francia" in await server.read(tab, ctx=None)
         secret_line = [line for line in (await server.look(tab, ctx=None)).splitlines() if "Clave" in line][0]
         assert "[secret]" in secret_line, secret_line
         secret = secret_line.split()[0]

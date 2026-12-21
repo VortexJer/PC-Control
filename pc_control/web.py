@@ -290,7 +290,11 @@ def _run(tool, tab, args, confirm):
         if "\n" in text or "\r" in text:
             text = text.replace("\r\n", "\n")
         if " combobox " in f" {line} " or " listbox " in f" {line} ":
-            return _do(tab, f"select {ref} {text}")
+            try:
+                return _do(tab, f"select {ref} {text}")
+            except Exception as e:                  # a search box (role=combobox, an <input>) looks just like a <select> in the snapshot
+                if "is not a select" not in str(e):
+                    raise
         verb = "type" if args.get("replace") else "append"
         if text.endswith("\n"):                # a final line break is Enter, as in an app window: inserted text alone does not submit
             return _do(tab, f"{verb} {ref} {text[:-1]}", "key Enter")
