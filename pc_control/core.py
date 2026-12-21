@@ -1334,7 +1334,7 @@ def live_rel(hwnd, it):
     # The stored control is no good. Looking for a namesake is only safe when there is exactly ONE, in the same container and with the
     # same id: a second "OK" / "Delete" in another panel or dialog is NOT the element that was looked at. Otherwise: look again.
     ox, oy = (it.rect[0] + it.rect[2]) // 2, (it.rect[1] + it.rect[3]) // 2
-    cands = [f for f in walk_uia(hwnd, win32gui.GetWindowRect(hwnd)) if f.name == it.name and f.kind == it.kind]       # the tree as it is NOW
+    cands = [f for f in tree(hwnd, win32gui.GetWindowRect(hwnd)) if f.name == it.name and f.kind == it.kind]
     if len(cands) != 1:
         return None
     f = cands[0]
@@ -2624,8 +2624,28 @@ def normalize_key(name):
 def _own_window(hwnd, item):
     """(item, its hwnd) when the listed element `item` is a control with its own window inside `hwnd`; else (None, 0)."""
     it = _state.get(hwnd, {}).get("items", {}).get(item)
-    nh = _native(it.ctrl)[0] if it is not None and it.ctrl is not None else 0
+    ctrl = it.ctrl if it is not None else None
+    nh = _native(ctrl)[0] if ctrl is not None else 0
+    if not nh and ctrl is not None and it.kind in ("treeitem", "listitem", "dataitem"):   # an entry: its list or tree takes the key
+        try:
+            for _ in range(4):
+                ctrl = ctrl.GetParentControl()
+                nh = _native(ctrl)[0]
+                if nh:
+                    break
+        except Exception:
+            nh = 0
     return (it, nh) if nh and nh != hwnd and win32gui.IsChild(hwnd, nh) else (None, 0)
+
+
+def _unselected_entry(it, control):
+    """A key on a list or tree acts on its SELECTED entry: True when the aimed entry is known not to be it."""
+    if _native(it.ctrl)[0] == control:
+        return False
+    try:
+        return not it.ctrl.GetSelectionItemPattern().IsSelected
+    except Exception:
+        return False
 
 
 def key(query, name, point=None, item=None):
@@ -2670,6 +2690,8 @@ def key(query, name, point=None, item=None):
                 return f"did not press: the target is {blocked}; nothing was changed"
             if is_secret_field(aimed):
                 return "did not press: keys are never sent into a password field"
+            if _unselected_entry(aimed, control):
+                return f"did not press: a key acts on the selected entry and «{aimed.name[:40]}» is not it: click it first"
             if not wait_free_keys(hwnd):
                 return "did not press the key: you are holding a modifier key, or typing in this same window, and it would mix with your input; retry in a moment"
             vk = _VK[parts[0]]
@@ -2678,7 +2700,7 @@ def key(query, name, point=None, item=None):
         documents = [it for it in _state.get(hwnd, {}).get("items", {}).values()
                      if getattr(it, "kind", "") == "document" and it.ctrl is not None
                      and "richedit" in _native(it.ctrl)[1] and not is_secret_field(it)]
-        if len(documents) == 1:
+        if len(documents) == 1 and item in (None, documents[0].id):   # never divert a key aimed at something else into it
             if popup_windows(hwnd):
                 return "did not press: a dialog/menu is open; target it explicitly instead of editing the document behind it"
             if parts[0] in ("enter", "space"):

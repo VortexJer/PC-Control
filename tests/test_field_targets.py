@@ -148,6 +148,27 @@ try:
     if box["date"] in listed:
         said = core.type_text(hwnd, "2026-03-15", listed[box["date"]], replace=True)
         check("typing into a date picker says how to set it", said.startswith("did not type") and "key up/down" in said, said)
+    box["list"] = None
+    from types import SimpleNamespace as NS
+    st = core._state[box["top"]]["items"]
+    parent = NS(NativeWindowHandle=box["normal"])                            # an entry without a window of its own
+    for n, chosen in ((97, True), (96, False)):
+        st[n] = core.Item("listitem", f"entry {n}", (0, 0, 1, 1), NS(NativeWindowHandle=0, GetParentControl=lambda: parent, IsEnabled=True,
+                          GetSelectionItemPattern=lambda chosen=chosen: NS(IsSelected=chosen), IsPassword=False, Name=f"entry {n}", AutomationId="", HelpText=""), "uia", True)
+    win32gui.SetWindowText(box["normal"], "abc")
+    said = core.key(hwnd, "delete", item=97)
+    time.sleep(0.2)
+    check("a key aimed at the selected entry reaches its list", "target control" in said and read(box["normal"]) == "bc", f"{said} | {read(box['normal'])!r}")
+    said = core.key(hwnd, "delete", item=96)
+    time.sleep(0.2)
+    check("a key aimed at another entry is refused", said.startswith("did not press") and read(box["normal"]) == "bc", f"{said} | {read(box['normal'])!r}")
+    st[95] = core.Item("document", "notes", (0, 0, 1, 1), NS(NativeWindowHandle=box["lines"]), "uia", True)
+    from unittest.mock import patch
+    with patch.object(core, "_native", side_effect=lambda c, real=core._native: (box["lines"], "richedit50w") if c is st[95].ctrl else real(c)), \
+         patch.object(core, "is_secret_field", return_value=False), patch.object(core, "type_text", return_value="DIVERTED") as divert:
+        said = core.key(hwnd, "space", item=96)
+        check("a key aimed elsewhere is not typed into the only RichEdit", not divert.called and said != "DIVERTED", said)
+        del st[96]
 finally:
     win32gui.PostMessage(box["top"], win32con.WM_CLOSE, 0, 0)
     thread.join(3)
