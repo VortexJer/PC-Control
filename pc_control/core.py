@@ -19,12 +19,13 @@ os.makedirs(OUT_DIR, exist_ok=True)
 
 CLICKABLE = {"ButtonControl", "EditControl", "MenuItemControl", "TabItemControl", "ListItemControl",
              "CheckBoxControl", "ComboBoxControl", "HyperlinkControl", "RadioButtonControl",
-             "TreeItemControl", "SplitButtonControl", "DataItemControl"}
-NAMELESS_OK = {"EditControl", "ComboBoxControl", "CheckBoxControl", "RadioButtonControl", "ButtonControl", "SplitButtonControl"}
+             "TreeItemControl", "SplitButtonControl", "DataItemControl", "SliderControl"}
+NAMELESS_OK = {"EditControl", "ComboBoxControl", "CheckBoxControl", "RadioButtonControl", "ButtonControl",
+               "SplitButtonControl", "SliderControl"}
 LISTS = {"ListControl", "TreeControl", "DataGridControl", "TableControl"}       # named lists get an id too: scroll() and type() (select) aim at them
 TEXTY = CLICKABLE | LISTS | {"TextControl", "DocumentControl"}
 SKIP_KINDS = {"ScrollBarControl", "ThumbControl"}
-LEAF_KINDS = {"TextControl", "ImageControl", "SeparatorControl", "ProgressBarControl"}
+LEAF_KINDS = {"ImageControl", "SeparatorControl", "ProgressBarControl"}
 
 _state = {}          # hwnd -> {"items": {id: Item}, "lines": set}
 
@@ -515,12 +516,22 @@ def fallback_name(c, kind):
     if kind in ("ButtonControl", "SplitButtonControl"):
         return ""                                                          # an icon button with no label at all: nothing to tell the model
     return "(unnamed " + {"EditControl": "text field", "ComboBoxControl": "dropdown", "CheckBoxControl": "checkbox",
-                          "RadioButtonControl": "radio button"}.get(kind, "field") + ")"
+                          "RadioButtonControl": "radio button", "SliderControl": "slider"}.get(kind, "field") + ")"
 
 
 def state_value(c, kind):
-    """The current choice of a drop-down, or on/off of a checkbox, or 'selected' for the chosen radio button ('' if unknown)."""
+    """The current choice, toggle state or slider value ('' if unknown)."""
     try:
+        if kind == "SliderControl":
+            if c.IsPassword:
+                return ""
+            v = field_value(c)
+            if v is not None and v != "":
+                return str(v).strip()[:60]
+            v = c.GetRangeValuePattern().Value
+            if not math.isfinite(v):
+                return ""
+            return str(int(v)) if v == int(v) else str(v)
         if kind == "ComboBoxControl":
             v = field_value(c)
             if not v:
@@ -701,6 +712,8 @@ def walk_uia(hwnd, rect, budget_s=6.0, max_nodes=2500, offscreen_ok=False):
                 it.value = (v or "").replace("\r", " ").replace("\n", " ").strip()[:80]
             elif kind in ("ComboBoxControl", "CheckBoxControl", "RadioButtonControl"):
                 it.value = state_value(c, kind)                 # what is chosen / ticked: visible in look and in "what changed"
+            elif kind == "SliderControl" and not is_secret_field(it):
+                it.value = state_value(c, kind)
             items.append(it)
             if kind in ("ListItemControl", "DataItemControl"):
                 cells = row_cells(c, name)
@@ -805,8 +818,7 @@ RICHEDIT_CLASSES = ("RichEditD2DPT", "RICHEDIT50W", "RichEdit20W", "RichEdit20A"
 
 
 def native_editors(hwnd, rect, known=()):
-    """Editor controls that UI Automation does not list (Scintilla, always; a RichEdit document such as the modern Notepad's while the
-    window is minimized) as document elements; they are written through their own APIs, never through keys."""
+    """Native editors and date fields omitted by the UIA tree. Editors use their own APIs, never keys."""
     from . import scintilla
     out = []
     seen = set()
@@ -816,8 +828,43 @@ def native_editors(hwnd, rect, known=()):
         except Exception:
             pass
     rich = []
-    win32gui.EnumChildWindows(hwnd, lambda c, _: rich.append(c) if win32gui.GetClassName(c) in RICHEDIT_CLASSES
-                              and win32gui.IsWindowVisible(c) and c not in seen else None, None)
+    dates = []
+
+    def collect(child, _):
+        try:
+            cls = win32gui.GetClassName(child)
+            if cls in RICHEDIT_CLASSES:
+                target = rich
+            elif cls.casefold() == "sysdatetimepick32" or ".sysdatetimepick32." in cls.casefold():
+                target = dates
+            else:
+                return
+            if child not in seen and win32gui.IsWindowVisible(child):
+                target.append(child)
+        except Exception:
+            pass
+
+    win32gui.EnumChildWindows(hwnd, collect, None)
+    for h in dates:
+        try:
+            l, t, r, b = win32gui.GetWindowRect(h)
+            if r <= l or b <= t:
+                continue
+            c = auto.ControlFromHandle(h)
+            name = (c.Name or "").strip() or fallback_name(c, "ComboBoxControl")
+            it = Item("combobox", name, (l - rect[0], t - rect[1], r - rect[0], b - rect[1]), c, "uia", True)
+            it.host = h
+            if _covered(hwnd, it):
+                continue
+            try:
+                it.aid = c.AutomationId or ""
+            except Exception:
+                pass
+            if not is_secret_field(it):
+                it.value = (field_value(c) or "").replace("\r", " ").replace("\n", " ").strip()[:60]
+            out.append(it)
+        except Exception:
+            pass
     for h in rich[:1] if len(rich) == 1 else []:                     # one document: unambiguous; several: leave them to the tree
         try:
             l, t, r, b = win32gui.GetWindowRect(h)

@@ -1,0 +1,165 @@
+"""Read native values and nested hyperlinks without performing actions."""
+from contextlib import ExitStack
+import json
+from pathlib import Path
+import sys
+from types import SimpleNamespace
+import unittest
+from unittest.mock import Mock, patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from pc_control import core
+
+
+def control(kind, name="", value=None, ranged=None):
+    c = Mock()
+    c.ControlTypeName = kind
+    c.Name = name
+    c.AutomationId = ""
+    c.HelpText = ""
+    c.NativeWindowHandle = 0
+    c.IsPassword = False
+    c.IsOffscreen = False
+    c.BoundingRectangle = SimpleNamespace(left=10, top=20, right=110, bottom=40,
+                                         width=lambda: 100, height=lambda: 20)
+    c.GetChildren.return_value = []
+    c.GetValuePattern.return_value = SimpleNamespace(Value=value)
+    c.GetLegacyIAccessiblePattern.return_value = None
+    c.GetRangeValuePattern.return_value = SimpleNamespace(Value=ranged)
+    return c
+
+
+class ValueControlsTests(unittest.TestCase):
+    def test_slider_values(self):
+        cases = [("10", None, "10"), (0, None, "0"), (None, 0.0, "0"),
+                 (None, 12.5, "12.5"), ("", 42.0, "42"), (None, None, ""),
+                 (None, float("nan"), ""), (None, float("inf"), ""), (None, "bad", "")]
+        for value, ranged, expected in cases:
+            with self.subTest(value=value, ranged=ranged):
+                c = control("SliderControl", value=value, ranged=ranged)
+                self.assertEqual(core.state_value(c, c.ControlTypeName), expected)
+        c.IsPassword = True
+        self.assertEqual(core.state_value(c, c.ControlTypeName), "")
+
+    def test_slider_tree_and_secrets(self):
+        cases = [("Volumen", "", False, False, "10"), ("", "", False, False, "10"),
+                 ("API key", "", False, False, ""), ("Volumen", "PIN", False, False, ""),
+                 ("Volumen", "", True, False, ""), ("Volumen", "", False, True, None)]
+        for name, help_text, password, offscreen, expected in cases:
+            with self.subTest(name=name, help_text=help_text, password=password, offscreen=offscreen):
+                c = control("SliderControl", name, "10")
+                c.HelpText = help_text
+                c.IsPassword = password
+                c.IsOffscreen = offscreen
+                with patch.object(core.auto, "ControlFromHandle", return_value=c), \
+                     patch.object(core, "_native", return_value=(0, "")), \
+                     patch.object(core, "_covered", return_value=False):
+                    items = core.walk_uia(1, (0, 0, 200, 200))
+                if expected is None:
+                    self.assertEqual(items, [])
+                else:
+                    self.assertEqual(len(items), 1)
+                    self.assertEqual(items[0].value, expected)
+                    self.assertEqual(items[0].kind, "slider")
+                    self.assertTrue(items[0].name)
+                    self.assertTrue(items[0].clickable)
+                if password or name == "API key" or help_text == "PIN":
+                    c.GetValuePattern.assert_not_called()
+                    c.GetRangeValuePattern.assert_not_called()
+
+    def test_text_contains_a_hyperlink(self):
+        text = control("TextControl", "Ayuda")
+        link = control("HyperlinkControl", "Ayuda")
+        text.GetChildren.return_value = [link]
+        with patch.object(core.auto, "ControlFromHandle", return_value=text), \
+             patch.object(core, "_covered", return_value=False):
+            items = core.walk_uia(1, (0, 0, 200, 200))
+        self.assertEqual([it.kind for it in items], ["text", "hyperlink"])
+        self.assertIs(items[1].ctrl, link)
+        self.assertTrue(items[1].clickable)
+
+    def test_native_dates(self):
+        classic = "SysDateTimePick32"
+        cases = [(classic, True, False, False, 1),
+                 ("WindowsForms10.SysDateTimePick32.app.fake", True, False, False, 1),
+                 ("OtherPane", True, False, False, 0), (classic, False, False, False, 0),
+                 (classic, True, True, False, 0), (classic, True, False, True, 0),
+                 ("RichEdit20W", True, False, False, 1)]
+        for cls, visible, known, covered, count in cases:
+            with self.subTest(cls=cls, visible=visible, known=known, covered=covered), ExitStack() as stack:
+                c = control("PaneControl", "Fecha")
+                c.NativeWindowHandle = 101
+                c.AutomationId = "Fecha"
+                c.GetLegacyIAccessiblePattern.return_value = SimpleNamespace(Value="2026-01-01")
+                stack.enter_context(patch.object(core.win32gui, "EnumChildWindows",
+                                                side_effect=lambda h, callback, data: callback(101, data)))
+                stack.enter_context(patch.object(core.win32gui, "GetClassName", return_value=cls))
+                stack.enter_context(patch.object(core.win32gui, "IsWindowVisible", return_value=visible))
+                stack.enter_context(patch.object(core.win32gui, "GetWindowRect", return_value=(10, 20, 110, 40)))
+                stack.enter_context(patch.object(core.win32gui, "GetWindowText", return_value="document"))
+                stack.enter_context(patch.object(core.auto, "ControlFromHandle", return_value=c))
+                stack.enter_context(patch.object(core, "_native", return_value=(0, "")))
+                stack.enter_context(patch.object(core, "_covered", return_value=covered))
+                stack.enter_context(patch("pc_control.scintilla.editors", return_value=[]))
+                previous = [core.Item("combobox", "Fecha", (0, 0, 1, 1), c)] if known else []
+                items = core.native_editors(1, (0, 0, 200, 200), previous)
+                self.assertEqual(len(items), count)
+                if count and cls != "RichEdit20W":
+                    self.assertEqual(items[0].value, "2026-01-01")
+                    self.assertEqual(items[0].aid, "Fecha")
+                    self.assertEqual(items[0].host, 101)
+                    for secret in ("password", "help"):
+                        c.IsPassword = secret == "password"
+                        c.HelpText = "PIN" if secret == "help" else ""
+                        c.GetLegacyIAccessiblePattern.reset_mock()
+                        masked = core.native_editors(1, (0, 0, 200, 200))
+                        self.assertEqual(masked[0].value, "")
+                        c.GetLegacyIAccessiblePattern.assert_not_called()
+                    c.IsPassword = False
+                    c.HelpText = ""
+                    c.GetLegacyIAccessiblePattern.return_value = None
+                    self.assertEqual(core.native_editors(1, (0, 0, 200, 200))[0].value, "")
+
+
+def live(executable):
+    executable = Path(executable).resolve(strict=True)
+    hwnd = core.win32gui.FindWindow(None, "PCC casos nativos")
+    assert hwnd, "The existing native fixture is not open; do not launch or restore it here"
+    pid = core.win32process.GetWindowThreadProcessId(hwnd)[1]
+    actual = Path(core.process_path(pid)).resolve(strict=True)
+    assert actual == executable, "Refusing an unrelated window"
+    before_rect = core.win32gui.GetWindowRect(hwnd)
+    before_placement = core.win32gui.GetWindowPlacement(hwnd)
+    with patch.object(core, "grab", side_effect=AssertionError("Unexpected screenshot")), \
+         patch.object(core.win32gui, "SetForegroundWindow", side_effect=AssertionError("Unexpected focus")), \
+         patch.object(core.win32api, "SetCursorPos", side_effect=AssertionError("Unexpected pointer movement")):
+        core._look(hwnd, "uia", 512)
+    items = list(core._state[hwnd]["items"].values())
+    reference = json.loads(executable.with_name("state.json").read_text(encoding="utf-8-sig"))
+    for name in ("Fecha", "Volumen"):
+        matching = [it for it in items if it.name == name]
+        assert len(matching) == 1, (name, "missing or duplicate")
+        assert matching[0].value == str(reference[name]), (name, matching[0].value, reference[name])
+        print(f"{name}={matching[0].value}")
+    links = [it for it in items if it.name == "Ayuda" and it.kind == "hyperlink"]
+    assert len(links) == 1 and links[0].clickable, "Missing actionable child hyperlink"
+    r = links[0].ctrl.BoundingRectangle
+    l, t = before_rect[:2]
+    assert links[0].rect == (r.left - l, r.top - t, r.right - l, r.bottom - t)
+    assert r.width() > 0 and r.height() > 0
+    assert core.win32gui.GetWindowRect(hwnd) == before_rect, "Fixture geometry changed"
+    assert core.win32gui.GetWindowPlacement(hwnd) == before_placement, "Fixture state changed"
+    print(f"Ayuda=hyperlink {r.width()}x{r.height()}")
+    print("live native control verification passed")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "--live":
+        live(sys.argv[2])
+    elif len(sys.argv) != 1:
+        raise SystemExit("Usage: test_value_controls.py [--live EXISTING_FIXTURE_EXE]")
+    else:
+        result = unittest.TextTestRunner(verbosity=0).run(unittest.defaultTestLoader.loadTestsFromTestCase(ValueControlsTests))
+        if not result.wasSuccessful():
+            raise SystemExit(1)
+        print("native control unit verification passed")
