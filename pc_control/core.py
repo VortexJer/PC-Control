@@ -663,6 +663,18 @@ def walk_visible(hwnd, budget_s=3.0, max_nodes=2500, max_depth=28):
                 pass
 
 
+EDIT_CLASS = re.compile(r"(^|\.)(edit(\.|$)|richedit)")          # Edit / RichEdit, also under WinForms' decorated names
+
+
+def _text_box(c):
+    """A multiline text box of its own: UI Automation calls it a Document, which would leave it without id (or unlisted)."""
+    nh, cls = _native(c)
+    try:
+        return bool(nh and EDIT_CLASS.search(cls) and win32api.GetWindowLong(nh, win32con.GWL_STYLE) & 0x0004)   # ES_MULTILINE
+    except Exception:
+        return False
+
+
 def walk_uia(hwnd, rect, budget_s=6.0, max_nodes=2500, offscreen_ok=False):
     root = auto.ControlFromHandle(hwnd)
     l, t = rect[0], rect[1]
@@ -697,17 +709,18 @@ def walk_uia(hwnd, rect, budget_s=6.0, max_nodes=2500, offscreen_ok=False):
                 continue
             host = nh or host
         leaf = kind in LEAF_KINDS                                # a label or an image has nothing worth listing below it
-        if not name and kind in NAMELESS_OK:                     # Chromium drops a field's name once used; icon buttons often have none: keep them
-            name = fallback_name(c, kind)
+        box = kind == "DocumentControl" and _text_box(c)
+        if not name and (kind in NAMELESS_OK or box):            # Chromium drops a field's name once used; icon buttons often have none: keep them
+            name = fallback_name(c, "EditControl" if box else kind)
         if kind in TEXTY and name and (offscreen_ok or (not off and r.width() > 0 and r.height() > 0)):
-            it = Item(kind[:-7].lower(), name, (r.left - l, r.top - t, r.right - l, r.bottom - t), c, "uia", kind in CLICKABLE or kind in LISTS)
+            it = Item(kind[:-7].lower(), name, (r.left - l, r.top - t, r.right - l, r.bottom - t), c, "uia", kind in CLICKABLE or kind in LISTS or box)
             it.parent = ps
             it.host = host
             try:
                 it.aid = c.AutomationId or ""
             except Exception:
                 pass
-            if kind == "EditControl":
+            if kind == "EditControl" or box:
                 v = None if secret_name(name, it.aid) else field_value(c, editable_only=True)      # a field called "API key" is not read either
                 it.value = (v or "").replace("\r", " ").replace("\n", " ").strip()[:80]
             elif kind in ("ComboBoxControl", "CheckBoxControl", "RadioButtonControl"):
@@ -2064,7 +2077,7 @@ def _not_writable(hwnd, ctrl, nh=0, cls=""):
         if h == hwnd:
             break
         h = win32gui.GetParent(h)
-    if re.search(r"(^|\.)(edit(\.|$)|richedit)", cls) and win32api.GetWindowLong(nh, win32con.GWL_STYLE) & 0x0800:   # ES_READONLY
+    if EDIT_CLASS.search(cls) and win32api.GetWindowLong(nh, win32con.GWL_STYLE) & 0x0800:   # ES_READONLY
         return "read-only"
     return ""
 
@@ -2473,6 +2486,8 @@ def type_text(query, text, target=None, replace=False, progress=None):
         blocked = _not_writable(hwnd, ctrl, nh, cls)
         if blocked:
             return f"did not type: this field is {blocked}; nothing was changed"
+        if nh and "sysdatetimepick32" in cls:              # setting it by message changes what is drawn, not what the app holds
+            return "did not type: a date or time picker takes no text from outside: click the part to change (year, month, day), then key up/down"
         kind = _not_a_field(ctrl)
         if kind:
             return f"did not type: «{(getattr(st['items'][target], 'name', '') or '')[:40]}» is {kind}, not a text field: use the id of the field"

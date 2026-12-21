@@ -93,7 +93,7 @@ def _edit_scroll(nh, direction, amount):
     (not the caret). Returns (first visible line before, after), or None when this is not such a box."""
     try:
         cls, style = win32gui.GetClassName(nh).lower(), win32api.GetWindowLong(nh, win32con.GWL_STYLE)
-        if direction not in ("up", "down", "top", "bottom") or not re.search(r"(^|\.)(edit(\.|$)|richedit)", cls) \
+        if direction not in ("up", "down", "top", "bottom") or not core.EDIT_CLASS.search(cls) \
                 or not style & 0x0004 or style & win32con.WS_VSCROLL:                                  # ES_MULTILINE
             return None
         first = lambda: win32gui.SendMessage(nh, 0x00CE, 0, 0)                                          # EM_GETFIRSTVISIBLELINE

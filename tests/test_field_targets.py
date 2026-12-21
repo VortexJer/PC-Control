@@ -41,6 +41,8 @@ def window():
     box["lines"] = win32gui.CreateWindowEx(0x200, "Edit", "\r\n".join(f"line {i}" for i in range(40)), win32con.WS_CHILD | win32con.WS_VISIBLE | 0x0004,
                                            270, 10, 130, 70, top, 0, wc.hInstance, None)       # multiline, no scroll bar
     box["label"] = win32gui.CreateWindowEx(0, "Static", "a link", win32con.WS_CHILD | win32con.WS_VISIBLE | 0x0100, 140, 200, 100, 26, top, 0, wc.hInstance, None)
+    win32gui.InitCommonControlsEx(0x100)                                                       # ICC_DATE_CLASSES
+    box["date"] = win32gui.CreateWindowEx(0, "SysDateTimePick32", "", win32con.WS_CHILD | win32con.WS_VISIBLE, 270, 90, 120, 26, top, 0, wc.hInstance, None)
     win32gui.ShowWindow(top, win32con.SW_SHOWNOACTIVATE)
     win32gui.SetWindowPos(top, win32con.HWND_BOTTOM, 0, 0, 0, 0, win32con.SWP_NOMOVE | win32con.SWP_NOSIZE | win32con.SWP_NOACTIVATE)
     ready.set()
@@ -136,6 +138,16 @@ try:
     with __import__("unittest.mock").mock.patch.object(core, "live_rel", return_value=(r[0] - l, r[1] - t, r[2] - l, r[3] - t)):
         check("a link inside a standard label is not pressed twice", core.heard_the_mouse(box["top"], inside(box["label"])))
         check("an element of another window drawn there may still be retried", not core.heard_the_mouse(box["top"], inside(box["normal"])))
+    core.look(hwnd)
+    listed = {getattr(it.ctrl, "NativeWindowHandle", None): i for i, it in core._state[box["top"]]["items"].items() if it.clickable}
+    check("a multiline box gets an id", box["lines"] in listed, str(sorted(listed)))
+    if box["lines"] in listed:
+        said = core.type_text(hwnd, "nuevo", listed[box["lines"]], replace=True)
+        check("and takes text by that id", read(box["lines"]) == "nuevo" and said.startswith("ok"), f"{said} | {read(box['lines'])[:40]!r}")
+    check("a date picker gets an id", box["date"] in listed, str(sorted(listed)))
+    if box["date"] in listed:
+        said = core.type_text(hwnd, "2026-03-15", listed[box["date"]], replace=True)
+        check("typing into a date picker says how to set it", said.startswith("did not type") and "key up/down" in said, said)
 finally:
     win32gui.PostMessage(box["top"], win32con.WM_CLOSE, 0, 0)
     thread.join(3)
