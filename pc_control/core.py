@@ -59,7 +59,7 @@ def is_secret_field(it):
     ES_PASSWORD edit, a secret-sounding name / id / help text)."""
     c = it.ctrl
     if c is None:
-        return secret_name(it.name)
+        return secret_name(it.name, it.aid)
     try:
         if c.IsPassword:
             return True
@@ -71,10 +71,13 @@ def is_secret_field(it):
             return True
     except Exception:
         pass
-    try:
-        return secret_name(c.Name, c.AutomationId, c.HelpText, it.name)
-    except Exception:
-        return secret_name(it.name)
+    names = [it.name, it.aid]
+    for attr in ("Name", "AutomationId", "HelpText"):
+        try:
+            names.append(getattr(c, attr))
+        except Exception:
+            pass
+    return secret_name(*names)
 
 
 def field_value(ctrl, editable_only=False):
@@ -562,6 +565,9 @@ def row_cells(c, name):
     parts = []
     for k in kids:
         try:
+            field = Item("cell", "", (0, 0, 0, 0), k)
+            if is_secret_field(field):
+                continue
             v = field_value(k)
             v = "".join(ch for ch in (v if v is not None else (k.Name or "")) if unicodedata.category(ch) != "Cf").strip()   # LTR/RTL marks
         except Exception:
@@ -725,9 +731,10 @@ def walk_uia(hwnd, rect, budget_s=6.0, max_nodes=2500, offscreen_ok=False):
                 if not secret_name(name, it.aid) and not is_secret_field(it):
                     v = field_value(c, editable_only=True)
                 it.value = (v or "").replace("\r", " ").replace("\n", " ").strip()[:80]
-            elif kind in ("ComboBoxControl", "CheckBoxControl", "RadioButtonControl"):
-                it.value = state_value(c, kind)                 # what is chosen / ticked: visible in look and in "what changed"
-            elif kind == "SliderControl" and not is_secret_field(it):
+            elif kind in ("ComboBoxControl", "SliderControl"):
+                if not secret_name(name, it.aid) and not is_secret_field(it):
+                    it.value = state_value(c, kind)
+            elif kind in ("CheckBoxControl", "RadioButtonControl"):
                 it.value = state_value(c, kind)
             items.append(it)
             if kind in ("ListItemControl", "DataItemControl"):

@@ -208,6 +208,59 @@ class ValueControlsTests(unittest.TestCase):
                         c.GetValuePattern.assert_not_called()
                         c.GetLegacyIAccessiblePattern.assert_not_called()
 
+    def test_secret_metadata_partial(self):
+        for missing in ("Name", "AutomationId", "HelpText"):
+            with self.subTest(missing=missing):
+                c = control("EditControl", "API key")
+                c.AutomationId = "api_key"
+                c.HelpText = "PIN"
+                item = core.Item("edit", "Search", (0, 0, 10, 10), c)
+                unavailable = PropertyMock(side_effect=RuntimeError("Metadata unavailable"))
+                with patch.object(type(c), missing, unavailable, create=True), \
+                     patch.object(core, "_native", return_value=(0, "")):
+                    self.assertTrue(core.is_secret_field(item))
+        for c in (None, control("EditControl")):
+            item = core.Item("edit", "Search", (0, 0, 10, 10), c)
+            item.aid = "api_key"
+            with patch.object(core, "_native", return_value=(0, "")):
+                self.assertTrue(core.is_secret_field(item))
+
+    def test_combo_and_row_privacy(self):
+        cases = [({}, False), ({"Name": "API key"}, True), ({"AutomationId": "api_key"}, True),
+                 ({"HelpText": "PIN"}, True), ({"IsPassword": True}, True)]
+        with patch.object(core, "_native", return_value=(0, "")), \
+             patch.object(core, "_covered", return_value=False):
+            for properties, secret in cases:
+                for source in ("value", "selection"):
+                    with self.subTest(properties=properties, source=source):
+                        c = control("ComboBoxControl", "Search", "public value" if source == "value" else None)
+                        for key, value in properties.items():
+                            setattr(c, key, value)
+                        selected = SimpleNamespace(Name="public selection")
+                        c.GetSelectionPattern.return_value.GetSelection.return_value = [selected]
+                        with patch.object(core.auto, "ControlFromHandle", return_value=c):
+                            items = core.walk_uia(1, (0, 0, 200, 200))
+                        expected = "" if secret else "public " + source
+                        self.assertEqual(items[0].value, expected)
+                        if secret:
+                            c.GetValuePattern.assert_not_called()
+                            c.GetLegacyIAccessiblePattern.assert_not_called()
+                            c.GetSelectionPattern.assert_not_called()
+                for kind in ("EditControl", "TextControl", "ImageControl"):
+                    with self.subTest(properties=properties, source="row", kind=kind):
+                        cell = control(kind, "Search", "public cell")
+                        for key, value in properties.items():
+                            setattr(cell, key, value)
+                        row = control("DataItemControl", "Account")
+                        row.GetChildren.return_value = [cell, control("TextControl", "Visible row")]
+                        expected = "Visible row" if secret else "public cell · Visible row"
+                        self.assertEqual(core.row_cells(row, "Account"), expected)
+                        if secret:
+                            cell.GetValuePattern.assert_not_called()
+                            cell.GetLegacyIAccessiblePattern.assert_not_called()
+                            row.GetChildren.return_value = [cell]
+                            self.assertEqual(core.row_cells(row, "Account"), "")
+
 
 def live(executable, positions=False, privacy=False):
     executable = Path(executable).resolve(strict=True)
@@ -263,12 +316,16 @@ def live(executable, positions=False, privacy=False):
         expected = reference["Nombre"].replace("\r", " ").replace("\n", " ").strip()[:80]
         assert public[0].value == expected, "Public edit value was lost"
         assert core.is_secret_field(protected[0]) and protected[0].value == "", "Protected value exposed"
+        for name in ("Color", "Ciudad"):
+            combo = [it for it in items if it.name == name and it.kind == "combobox"]
+            expected = "" if reference[name] is None else str(reference[name]).strip()[:60]
+            assert len(combo) == 1 and combo[0].value == expected, (name, "Public choice was lost")
         print("native edit privacy verification passed")
     print("live native control verification passed")
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 3 and sys.argv[1] in ("--live", "--changes", "--positions", "--privacy"):
+    if len(sys.argv) == 3 and sys.argv[1] in ("--live", "--changes", "--positions", "--privacy", "--secrets"):
         if sys.argv[1] == "--changes":
             suite = unittest.TestSuite([ValueControlsTests("test_changes_uses_same_readers"),
                                         ValueControlsTests("test_native_dates")])
@@ -285,11 +342,23 @@ if __name__ == "__main__":
             result = unittest.TextTestRunner(verbosity=0).run(suite)
             if not result.wasSuccessful():
                 raise SystemExit(1)
-        live(sys.argv[2], positions=sys.argv[1] == "--positions", privacy=sys.argv[1] == "--privacy")
+        if sys.argv[1] == "--secrets":
+            suite = unittest.TestSuite([ValueControlsTests("test_secret_metadata_partial"),
+                                        ValueControlsTests("test_combo_and_row_privacy"),
+                                        ValueControlsTests("test_edit_and_document_privacy"),
+                                        ValueControlsTests("test_slider_tree_and_secrets"),
+                                        ValueControlsTests("test_native_dates")])
+            result = unittest.TextTestRunner(verbosity=0).run(suite)
+            if not result.wasSuccessful():
+                raise SystemExit(1)
+        live(sys.argv[2], positions=sys.argv[1] == "--positions",
+             privacy=sys.argv[1] in ("--privacy", "--secrets"))
         if sys.argv[1] == "--changes":
             print("native change comparison verification passed")
+        if sys.argv[1] == "--secrets":
+            print("native secret readers verification passed")
     elif len(sys.argv) != 1:
-        raise SystemExit("Usage: test_value_controls.py [--live|--changes|--positions|--privacy FIXTURE_EXE]")
+        raise SystemExit("Usage: test_value_controls.py [--live|--changes|--positions|--privacy|--secrets EXE]")
     else:
         suite = unittest.defaultTestLoader.loadTestsFromTestCase(ValueControlsTests)
         result = unittest.TextTestRunner(verbosity=0).run(suite)
