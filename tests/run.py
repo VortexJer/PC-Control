@@ -29,7 +29,7 @@ GROUPS = {
     "focus": "focus_guard focus_safety focus_recovery focus_concurrency guard_coverage guard_descriptor zorder putback tuck "
              "store_focus store_launch_regressions launch_focus back_on_create reused_window background",
     "launch": "launcher launcher_family lifecycle launch_focus store_launch_regressions reused_window",
-    "reading": "slow_tree squeeze winui server steps",
+    "reading": "slow_tree squeeze winui server steps sparse_tree",
     "web": "web web_bridge web_adopt web_guards",
     "clients": "clients codex cli cli_language hook perm_sessions",
     "policy": "policy decide anticheat loop_guard hang",
