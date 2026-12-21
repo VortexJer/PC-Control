@@ -7,7 +7,7 @@
     python tests/run.py --all
 
 A source file names the groups it can affect. core.py and server.py hold everything, so there the CHANGED LINES decide.
-Tests named *_live need their app installed; test_independence moves the real mouse and only runs when named."""
+Tests named *_live need their app installed (editor_apps_live takes arguments: run it by hand); test_independence moves the real mouse and only runs when named."""
 import argparse
 import glob
 import os
@@ -20,7 +20,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 
 GROUPS = {
-    "typing": "packet_type page_type write_confirmation modern_input richedit msaa terminal unnamed_field input_share editor_apps_live",
+    "typing": "packet_type page_type write_confirmation modern_input richedit msaa terminal unnamed_field input_share",
     "mouse": "drag menu menu_real mark pixel_verify resize identity",
     "focus": "focus_guard focus_safety focus_recovery focus_concurrency guard_coverage guard_descriptor zorder putback tuck "
              "store_focus store_launch_regressions launch_focus back_on_create reused_window background",
@@ -86,7 +86,7 @@ def main():
             print(f"{g:8} {t}")
         return 0
     if a.all:
-        names = {os.path.basename(f)[5:-3] for f in glob.glob(os.path.join(HERE, "test_*.py"))} - {"independence"}
+        names = {os.path.basename(f)[5:-3] for f in glob.glob(os.path.join(HERE, "test_*.py"))} - {"independence", "editor_apps_live"}
     else:
         unknown = [g for g in a.groups if g not in GROUPS]
         if unknown:
