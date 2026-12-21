@@ -200,15 +200,15 @@ def render_note(text, s=1.0, max_w=470):
     Returns (premultiplied BGRA bytes, width, height)."""
     from . import brand
     from .ui_text import T
-    im = visuals.note(T("chip"), brand.text(T("notice_title")), str(text).strip(), s * 0.82, (accent_base(), WHITE), max_w=min(max_w, 380))
+    im = visuals.note(T("chip"), brand.text(T("notice_title")), str(text).strip(), s * 0.82, (accent_base(), WHITE), max_w=min(max_w, 440))
     return _premul(im), im.width, im.height
 
 
-def render_mark(w, h, label="", s=1.0, pal=None):
+def render_mark(w, h, label="", s=1.0, pal=None, above=False):
     """An outline drawn AROUND a w x h element (it does not cover it): a circle for a small squarish element, a rounded rectangle for the rest,
     with a faint tint inside, a glow outside and an optional label docked on its top edge. Returns (premultiplied BGRA bytes, width, height,
     x offset, y offset of the element inside the drawing)."""
-    im, ox, oy = visuals.mark(max(1, w), max(1, h), label, s, pal or (accent_base(), WHITE))
+    im, ox, oy = visuals.mark(max(1, w), max(1, h), label, s, pal or (accent_base(), WHITE), above)
     return _premul(im), im.width, im.height, ox, oy
 
 
@@ -511,7 +511,8 @@ class ClaudeCursor:
                         wins["note"].set_owner(own); N["org"] = origin(own) if own else None
                     elif cmd[0] == "mark":
                         _, (l, t, r, b), label, hold, s, own, M_token = cmd
-                        data, mw, mh, ex, ey = render_mark(max(1, r - l), max(1, b - t), label, s)
+                        floor = win32gui.GetWindowRect(own)[3] if own and win32gui.IsWindow(own) else _u.GetSystemMetrics(1)
+                        data, mw, mh, ex, ey = render_mark(max(1, r - l), max(1, b - t), label, s, above=b + 34 * s > floor)
                         wo = origin(own) if own else (0, 0)
                         M.update(on=True, owner=own, until=now + hold, data=(data, mw, mh, l - ex, t - ey), closing=False, dirty=True, a=0.0,
                                  rect=(l, t, r, b), rel=(l - wo[0], t - wo[1], r - wo[0], b - wo[1]) if wo else (0, 0, 0, 0),

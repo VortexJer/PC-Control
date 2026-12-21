@@ -101,8 +101,8 @@ def caret(W, H, cx, cy, h, s, pal):
 
 
 # ---------------------------------------------------------------- notice: [CHIP] title / muted detail, translucent, no icon
-def note(chip, title, detail, s, pal, max_w=380, detail_lines=3):
-    a = colours(pal); ft, fd, fc = font(13.5 * s, "b"), font(12 * s, "r"), font(9.5 * s, "b"); lim = max_w * s
+def note(chip, title, detail, s, pal, max_w=440, detail_lines=4):
+    a = colours(pal); ft, fd, fc = font(14.5 * s, "b"), font(14.5 * s, "r"), font(10.5 * s, "b"); lim = max_w * s
     cw = int(tlen(chip, fc) + 16 * s); chh = int(17 * s); pad = int(14 * s); mar = int(36 * s); gap = int(10 * s); lh = int(fd.size * 1.4)
 
     def fit(t, f, room):
@@ -150,13 +150,13 @@ def note(chip, title, detail, s, pal, max_w=380, detail_lines=3):
 
 
 # ---------------------------------------------------------------- outline: tinted fill + thin ring + glow outside, optional docked label
-def mark(w, h, label, s, pal):
+def mark(w, h, label, s, pal, above=False):
     """Returns (RGBA, ox, oy): ox, oy = where the element's top-left corner sits inside the drawing."""
     a = colours(pal); s *= 0.8; f = font(15 * s)       # the outline and its label: 20 % smaller than first approved
     pad, m, th = 7 * s, 26 * s, int(28 * s)
     tw = int(tlen(label, f) + 22 * s) if label else 0
     W = int(max(w + 2 * (pad + m), tw + 2 * m)); H = int(h + 2 * (pad + m) + th)
-    ox, oy = (W - w) / 2, m + pad + th
+    ox, oy = (W - w) / 2, m + pad + (th if above else 0)          # the label goes BELOW the element (above only with no room below)
     box = [ox - pad, oy - pad, ox + w + pad, oy + h + pad]
     rad = min((h + 2 * pad) / 2, 16 * s)
     if max(w, h) <= 40 * s and .75 <= w / max(h, 1) <= 1.33: rad = (box[2] - box[0]) / 2
@@ -170,8 +170,13 @@ def mark(w, h, label, s, pal):
     _paint(cv, ImageChops.subtract(_blur(_cap(outer, .5), 7 * s), outer), a["glow"])
     _paint(cv, _cap(inner, .10), a["glow"]); _paint(cv, halo, a["edge"], opacity=.92); _paint(cv, ringm, grad=(a["top"], a["bot"]))
     if label:
-        tx0 = box[0] + 12 * s; ty1 = box[1] + 1.2 * s; ty0 = ty1 - th
-        tg = _mask(W, H, lambda d: d.rounded_rectangle([tx0 * K, ty0 * K, (tx0 + tw) * K, (ty1 + 6 * s) * K], radius=th * K / 2.2, fill=255)); _paint(cv, tg, grad=(a["top"], a["bot"]))
+        tx0 = box[0] + 12 * s
+        if above: ty1 = box[1] + 1.2 * s; ty0 = ty1 - th; tab = [ty0, ty1 + 6 * s]
+        else: ty0 = box[3] - 1.2 * s; ty1 = ty0 + th; tab = [ty0 - 6 * s, ty1]
+        # docked on the outline's edge: the part that would cross into the element is cut away
+        tg = _mask(W, H, lambda d: d.rounded_rectangle([tx0 * K, tab[0] * K, (tx0 + tw) * K, tab[1] * K], radius=th * K / 2.2, fill=255))
+        cut = _mask(W, H, lambda d: d.rectangle([0, ((box[1] + 1.2 * s) if above else 0) * K, W * K, (H if above else box[3] - 1.2 * s) * K], fill=255))
+        _paint(cv, ImageChops.subtract(tg, cut), grad=(a["top"], a["bot"]))
         t = Image.new("L", (W, H), 0); ImageDraw.Draw(t).text((tx0 + 11 * s, (ty0 + ty1) / 2 - .5 * s), label, fill=255, font=f, anchor="lm"); _paint(cv, t, a["ink"])
     br = 8 * s; bx, by = box[2] - 4 * s, box[1] + 4 * s                       # the x chip: a click inside the outline dismisses it
     cw_ = _mask(W, H, lambda d: d.ellipse([(bx - br - .9 * s) * K, (by - br - .9 * s) * K, (bx + br + .9 * s) * K, (by + br + .9 * s) * K], fill=255)); _paint(cv, cw_, a["edge"])
