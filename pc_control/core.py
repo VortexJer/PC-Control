@@ -51,7 +51,7 @@ def secret_name(*names):
     """True if a field's name, AutomationId or help text says it holds a secret (password, PIN, API key, card number...): such a field is
     neither read nor typed into, whatever the app calls its control type."""
     from .policy import PASSWORD_NAME
-    return any(n and PASSWORD_NAME.search(n) for n in names)
+    return any(isinstance(n, str) and n and PASSWORD_NAME.search(n) for n in names)
 
 
 def is_secret_field(it):

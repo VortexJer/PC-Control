@@ -209,6 +209,10 @@ class ValueControlsTests(unittest.TestCase):
                         c.GetLegacyIAccessiblePattern.assert_not_called()
 
     def test_secret_metadata_partial(self):
+        for value in (None, 42, False, [], {}, b"PIN", Mock()):
+            with self.subTest(nontext=value):
+                self.assertFalse(core.secret_name(value))
+                self.assertTrue(core.secret_name(value, "PIN"))
         for missing in ("Name", "AutomationId", "HelpText"):
             with self.subTest(missing=missing):
                 c = control("EditControl", "API key")
