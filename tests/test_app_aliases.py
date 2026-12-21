@@ -91,6 +91,25 @@ class AliasTests(unittest.TestCase):
                 with self.subTest(command=command):
                     self.assertEqual(apps.resolve(command), (command, "", None))
 
+    def test_registered_script_launchers_use_only_local_installation_metadata(self):
+        for location, expected in (("own.exe", True), ("bin/own.exe", True),
+                                   ("other/own.exe", False), (None, False)):
+            with self.subTest(location=location), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                wrapper = root / "bin" / "own.CMD"
+                wrapper.parent.mkdir()
+                wrapper.touch()
+                target = None
+                if location:
+                    executable = root / location
+                    executable.parent.mkdir(exist_ok=True)
+                    executable.touch()
+                    (executable.parent / "icudtl.dat").touch()
+                    target = str(executable)
+                with patch.object(apps, "_app_paths", return_value=target) as registered:
+                    self.assertEqual(apps.chromium_like(str(wrapper)), expected)
+                    registered.assert_called_once_with("own.exe")
+
 
 def installed_check():
     for name in ("bloc de notas", "explorador de archivos"):
@@ -117,11 +136,22 @@ def expanded_launch_check():
     print("expanded executable launch verification passed")
 
 
+def installed_wrapper_check():
+    wrapper = apps.shutil.which("code")
+    assert wrapper and Path(wrapper).suffix.lower() in (".cmd", ".bat"), wrapper
+    target = apps._app_paths(Path(wrapper).stem + ".exe")
+    assert target and apps.chromium_like(target), target
+    assert apps.chromium_like(wrapper), wrapper
+    print("installed Chromium wrapper verification passed")
+
+
 if __name__ == "__main__":
     if sys.argv[1:] == ["--installed"]:
         installed_check()
     elif sys.argv[1:] == ["--expanded"]:
         expanded_launch_check()
+    elif sys.argv[1:] == ["--wrapper"]:
+        installed_wrapper_check()
     else:
         result = unittest.main(exit=False)
         if result.result.wasSuccessful():

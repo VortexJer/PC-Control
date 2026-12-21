@@ -209,6 +209,11 @@ def chromium_like(exe):
     import os
     exe = exec_alias_target(exe) or exe
     d = os.path.dirname(exe)
+    if d and os.path.splitext(exe)[1].lower() in (".cmd", ".bat"):
+        target = _app_paths(os.path.splitext(os.path.basename(exe))[0] + ".exe")
+        local = {os.path.normcase(os.path.abspath(path)) for path in (d, os.path.dirname(d))}
+        if target and os.path.normcase(os.path.abspath(os.path.dirname(target))) in local:
+            d = os.path.dirname(target)
     if not d or not os.path.isdir(d):
         return False
     dirs = [d]
