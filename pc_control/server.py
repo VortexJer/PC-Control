@@ -1488,6 +1488,11 @@ def key(window: str, name: str, target: str = "", confirm: bool = False) -> str:
             return _terminal_key(hwnd, name)
         pt = _screen_target(hwnd, target)
         item = _target(target, True, hwnd) if str(target).strip() else None
+        it = core._state.get(hwnd, {}).get("items", {}).get(item) if isinstance(item, int) else None
+        if it is not None and (core.normalize_key(name) in ("space", "enter") or it.kind not in TEXT_KINDS):
+            bad = _guard_element(hwnd, it, confirm, "press")            # a key on a button presses it: same rules as a click
+            if bad:
+                return f"did not press: {bad} | NOT EXECUTED"
         return _act(hwnd, hidden, lambda: core.key(str(hwnd), name, pt, item if isinstance(item, int) else None))
     return _on(window, run)
 

@@ -14,7 +14,7 @@ import win32gui
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 home = tempfile.TemporaryDirectory(prefix="pcc-readonly-")
-os.environ.update(PC_CONTROL_HOME=home.name, PC_CONTROL_CURSOR="off")
+os.environ.update(PC_CONTROL_HOME=home.name, PC_CONTROL_CURSOR="off", PC_CONTROL_MODE="auto")
 from pc_control import core  # noqa: E402
 
 FIELDS = {"normal": ("normal", "antes"), "readonly": ("readonly", "fijo"), "disabled": ("disabled", "gris"),
@@ -43,6 +43,7 @@ def window():
     box["label"] = win32gui.CreateWindowEx(0, "Static", "a link", win32con.WS_CHILD | win32con.WS_VISIBLE | 0x0100, 140, 200, 100, 26, top, 0, wc.hInstance, None)
     win32gui.InitCommonControlsEx(0x100)                                                       # ICC_DATE_CLASSES
     box["date"] = win32gui.CreateWindowEx(0, "SysDateTimePick32", "", win32con.WS_CHILD | win32con.WS_VISIBLE, 270, 90, 120, 26, top, 0, wc.hInstance, None)
+    box["danger"] = win32gui.CreateWindowEx(0, "Button", "Delete all", win32con.WS_CHILD | win32con.WS_VISIBLE, 270, 140, 120, 26, top, 0, wc.hInstance, None)
     win32gui.ShowWindow(top, win32con.SW_SHOWNOACTIVATE)
     win32gui.SetWindowPos(top, win32con.HWND_BOTTOM, 0, 0, 0, 0, win32con.SWP_NOMOVE | win32con.SWP_NOSIZE | win32con.SWP_NOACTIVATE)
     ready.set()
@@ -174,6 +175,21 @@ try:
         said = core.key(hwnd, "space", item=96)
         check("a key aimed elsewhere is not typed into the only RichEdit", not divert.called and said != "DIVERTED", said)
         del st[96]
+    from pc_control import policy
+    core.look(hwnd)
+    danger = [i for i, it in core._state[box["top"]]["items"].items() if getattr(it.ctrl, "NativeWindowHandle", None) == box["danger"]]
+    clicks.clear()
+    for k in ("space", "enter"):
+        try:
+            said = server.RAW["key"](hwnd, k, str(danger[0])) if danger else "not listed"
+        except policy.NeedsPermission as e:
+            said = f"asked: {e}"
+        time.sleep(0.3)
+        check(f"{k} on a sensitive button asks first, like a click", said.startswith("asked") and not clicks, f"{said[:120]} | presses {clicks}")
+    server._FAILS.clear()
+    said = server.RAW["key"](hwnd, "space", str(danger[0]), True) if danger else "not listed"
+    time.sleep(0.3)
+    check("and presses it once the user has said yes", clicks == [box["danger"]], f"{said[:120]} | {clicks}")
 finally:
     win32gui.PostMessage(box["top"], win32con.WM_CLOSE, 0, 0)
     thread.join(3)
