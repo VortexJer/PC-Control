@@ -40,9 +40,8 @@ def speed(name="CURSOR_SPEED", default="1.5"):
 
 
 def glide(p):
-    """Easing of the pointer and the bar: a soft start (no sudden jump into full speed) and a longer, softer arrival. p, result in 0..1."""
-    p = max(0.0, min(1.0, p)); smooth = p * p * (3 - 2 * p)
-    return 0.7 * smooth + 0.3 * (1 - (1 - p) ** 3)
+    """Easing of the pointer and the bar, the one of Claude in Chrome (cubic-bezier .22,.8,.25,1): quick off the mark and a long soft landing."""
+    p = max(0.0, min(1.0, p)); return 1 - (1 - p) ** 3.4
 
 
 def caret_speed():
@@ -494,7 +493,7 @@ class ClaudeCursor:
                         frm = C["pos"] if (C["pos"] is not None and not fresh) else (x, y)
                         dist = abs(x - frm[0]) + abs(y - frm[1])
                         C.update(on=True, owner=own, s=s, h=hh, to=(x, y), closing=False, dirty=True, frm=frm, t0=now,
-                                 dur=(0.12 + min(dist, 500) / 1800.0) * 3.0 / caret_speed())          # timed glide: starts and ends gently
+                                 dur=max(0.07, min(0.17, 0.28 * dist / max(s, 0.5) / 1000.0)) * 3.0 / caret_speed())   # as in Claude in Chrome: 70-170 ms by distance
                         if fresh: C["pos"] = (x, y); C["a"] = 0.0                       # entrance: fades in
                         wins["caret"].set_owner(own); C["org"] = origin(own) if own else None
                         C["t_cmd"] = now; C["close_at"] = None
