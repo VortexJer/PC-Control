@@ -24,7 +24,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 
 GROUPS = {
-    "typing": "packet_type page_type write_confirmation modern_input richedit msaa terminal unnamed_field input_share",
+    "typing": "packet_type page_type write_confirmation modern_input richedit msaa terminal unnamed_field input_share readonly_fields",
     "mouse": "drag menu menu_real mark pixel_verify resize identity",
     "focus": "focus_guard focus_safety focus_recovery focus_concurrency guard_coverage guard_descriptor zorder putback tuck "
              "store_focus store_launch_regressions launch_focus back_on_create reused_window background",

@@ -1979,6 +1979,25 @@ def _greyed_out(ctrl):
         return False                                             # cannot tell: press it as before
 
 
+def _not_writable(hwnd, ctrl, nh=0, cls=""):
+    """Why the user could not type into this field ('' if they could). Windows takes EM_REPLACESEL and WM_SETTEXT on disabled
+    and read-only boxes alike, silently changing what the app believes nobody can change."""
+    if ctrl is not None and _greyed_out(ctrl):
+        return "disabled (greyed out)"
+    if not nh or not win32gui.IsWindow(nh):                             # gone or not a window: the writers report that
+        return ""
+    h = nh
+    while h:                                                             # a disabled panel or a window behind its own dialog
+        if not win32gui.IsWindowEnabled(h):
+            return "disabled (greyed out, or behind an open dialog)"
+        if h == hwnd:
+            break
+        h = win32gui.GetParent(h)
+    if re.search(r"(^|\.)(edit(\.|$)|richedit)", cls) and win32api.GetWindowLong(nh, win32con.GWL_STYLE) & 0x0800:   # ES_READONLY
+        return "read-only"
+    return ""
+
+
 def click(query, target, right=False, double=False, allow_focus=False, rel=None):
     """Order: 1) direct message to the control (no focus)  2) mouse message  (UIA only with allow_focus=True: it may activate the window)."""
     hwnd = find_window(query); st = _state.get(hwnd)
@@ -2364,6 +2383,9 @@ def type_text(query, text, target=None, replace=False, progress=None):
         nh, cls = _native(ctrl)
         if _typing_busy(hwnd, ctrl, nh):
             return "did not type: you are editing this field; your keyboard and selection were left untouched"
+        blocked = _not_writable(hwnd, ctrl, nh, cls)
+        if blocked:
+            return f"did not type: this field is {blocked}; nothing was changed"
         if nh and "richedit" in cls:
             expected_title = st.get("title")
             if expected_title is not None and expected_title.lstrip("*").strip() != win32gui.GetWindowText(hwnd).lstrip("*").strip():

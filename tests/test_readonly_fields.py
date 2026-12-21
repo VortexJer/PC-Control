@@ -1,0 +1,100 @@
+"""A field the user could not type into (read-only, disabled, inside a disabled panel) is never written by message.
+Own Win32 window, shown without activating and behind everything."""
+import os
+from pathlib import Path
+import sys
+import tempfile
+import threading
+import time
+
+import win32api
+import win32con
+import win32gui
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+home = tempfile.TemporaryDirectory(prefix="pcc-readonly-")
+os.environ.update(PC_CONTROL_HOME=home.name, PC_CONTROL_CURSOR="off")
+from pc_control import core  # noqa: E402
+
+FIELDS = {"normal": ("normal", "antes"), "readonly": ("readonly", "fijo"), "disabled": ("disabled", "gris"),
+          "nested": ("nested", "panel")}
+ready, box = threading.Event(), {}
+
+
+def window():
+    wc = win32gui.WNDCLASS(); wc.lpszClassName = "PccReadonlyFixture"; wc.hInstance = win32api.GetModuleHandle(None)
+    wc.lpfnWndProc = {win32con.WM_DESTROY: lambda *a: win32gui.PostQuitMessage(0) or 0}
+    atom = win32gui.RegisterClass(wc)
+    top = win32gui.CreateWindowEx(0x08000000, atom, "PCC readonly fixture", win32con.WS_OVERLAPPEDWINDOW, 60, 60, 420, 300, 0, 0, wc.hInstance, None)
+
+    def edit(parent, name, y, style=0):
+        return win32gui.CreateWindowEx(0x200, "Edit", FIELDS[name][1], win32con.WS_CHILD | win32con.WS_VISIBLE | style, 10, y, 250, 26, parent, 0, wc.hInstance, None)
+
+    box.update(top=top, normal=edit(top, "normal", 10), readonly=edit(top, "readonly", 50, 0x0800),
+               disabled=edit(top, "disabled", 90, win32con.WS_DISABLED))
+    panel = win32gui.CreateWindowEx(0x10000, "Static", "", win32con.WS_CHILD | win32con.WS_VISIBLE | win32con.WS_DISABLED, 0, 130, 400, 60, top, 0, wc.hInstance, None)
+    box["nested"] = edit(panel, "nested", 10)
+    win32gui.ShowWindow(top, win32con.SW_SHOWNOACTIVATE)
+    win32gui.SetWindowPos(top, win32con.HWND_BOTTOM, 0, 0, 0, 0, win32con.SWP_NOMOVE | win32con.SWP_NOSIZE | win32con.SWP_NOACTIVATE)
+    ready.set()
+    win32gui.PumpMessages()
+
+
+
+def read(hwnd):
+    import ctypes
+    buf = ctypes.create_unicode_buffer(256)
+    ctypes.windll.user32.SendMessageW(hwnd, win32con.WM_GETTEXT, 256, buf)
+    return buf.value
+
+
+thread = threading.Thread(target=window, daemon=True); thread.start()
+assert ready.wait(5), "the fixture window did not open"
+failed = []
+
+
+def check(label, cond, detail=""):
+    print(("OK   " if cond else "FAIL ") + label + ("" if cond else f" | {detail}"))
+    if not cond:
+        failed.append(label)
+
+
+try:
+    time.sleep(0.3)
+    hwnd = str(box["top"])
+    core.look(hwnd)
+    items = core._state[box["top"]]["items"]
+    ids = {}
+    for name in FIELDS:
+        for i, it in items.items():
+            try:
+                if it.ctrl is not None and it.ctrl.NativeWindowHandle == box[name]:
+                    ids[name] = i
+            except Exception:
+                pass
+    check("look lists the fields it should", {"normal", "readonly", "disabled"} <= set(ids), f"{ids} of {[(i, it.name) for i, it in items.items()]}")
+    for name in ("readonly", "disabled", "nested"):
+        if name not in ids:
+            continue
+        for replace in (False, True):
+            said = core.type_text(hwnd, "intruso", ids[name], replace=replace)
+            check(f"{name} field is left alone (replace={replace})", read(box[name]) == FIELDS[name][1] and said.startswith("did not type"), f"{said} | now: {read(box[name])}")
+    check("a field inside a disabled panel counts as disabled", "disabled" in core._not_writable(box["top"], None, box["nested"], "edit"))
+    check("an ordinary field counts as writable", core._not_writable(box["top"], None, box["normal"], "edit") == "")
+    import win32process
+    l, t = win32gui.GetWindowRect(box["top"])[:2]
+    for name in ("readonly", "disabled", "nested"):
+        r = win32gui.GetWindowRect(box[name]); pt = ((r[0] + r[2]) // 2, (r[1] + r[3]) // 2)
+        for replace in (False, True):
+            said = core.type_at(box["top"], "punto", pt, replace=replace)
+            time.sleep(0.2)
+            check(f"typing at the point of the {name} field changes nothing (replace={replace})", read(box[name]) == FIELDS[name][1], f"{said} | now: {read(box[name])}")
+    said = core.type_text(hwnd, "+mas", ids["normal"])
+    check("an ordinary field still takes text", read(box["normal"]) == "antes+mas" and said.startswith("ok"), f"{said} | {read(box['normal'])}")
+finally:
+    win32gui.PostMessage(box["top"], win32con.WM_CLOSE, 0, 0)
+    thread.join(3)
+    home.cleanup()
+print("readonly fields verification passed" if not failed else f"FAILED {len(failed)}")
+sys.exit(1 if failed else 0)
