@@ -1615,6 +1615,16 @@ def _lines_matching(text, find, limit=40):
     return f"{len(hits)} of {len(lines)} lines match" + (f" (first {limit} shown)" if len(hits) > limit else "") + "\n" + "\n".join(hits[:limit])
 
 
+def _foreground_is(r):
+    """True if the window now in front belongs to the app just launched (its windows or processes)."""
+    fg = win32gui.GetForegroundWindow()
+    if not fg:
+        return False
+    mine = {w["hwnd"] for w in r.get("windows", [])} | set(r.get("reused", []))
+    pids = set(r.get("pids", [])) | {r.get("pid")}
+    return fg in mine or win32process.GetWindowThreadProcessId(fg)[1] in pids
+
+
 def _open_console(command):
     """A console program (cmd, powershell) needs a console of its OWN: started like any app it would live inside the server's hidden one."""
     si = core.quiet_startup(7)                                             # minimized, no focus
@@ -1913,7 +1923,7 @@ def open_app(command: str, behind: bool = False, hidden: bool = False, confirm: 
     OPENED.update(w["hwnd"] for w in r["windows"]); OPENED_PIDS.update(r.get("pids", []))
     for w in r["windows"]:
         OPENED_AT[w["hwnd"]] = time.time()
-    kept = r.get("foco_intacto", True)
+    kept = r.get("foco_intacto", True) or not _foreground_is(r)      # the user may simply have switched between their own windows
     note = "" if kept else " | NOTE: the app took the keyboard focus although it is behind the other windows: it receives keys until the user clicks another window, so do not assume their typing goes to their own app"
     found = f" | started as {resolved[:80]} ({how})" if how not in ("", "as written") else ""
     jnote = " | Java app: started with the accessibility bridge" if env is not None else ""
