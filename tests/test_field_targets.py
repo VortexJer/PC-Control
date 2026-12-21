@@ -113,6 +113,15 @@ try:
     said = server.RAW["key"](hwnd, "delete", str(ids["disabled"]))
     time.sleep(0.2)
     check("a key aimed at a disabled field is refused", said.startswith("did not press") and read(box["disabled"]) == "gris", f"{said} | {read(box['disabled'])!r}")
+    from pc_control import actions
+    core.look(hwnd)
+    import uiautomation                      # as WinForms lists it: an element with its own window, aimed at by id
+    core._state[box["top"]]["items"][99] = core.Item("edit", "lines", (270, 10, 400, 80), uiautomation.ControlFromHandle(box["lines"]), "uia", True)
+    first = lambda: win32gui.SendMessage(box["lines"], 0x00CE, 0, 0)
+    for direction, moved in (("down", lambda a, b: b > a), ("bottom", lambda a, b: b > 30), ("up", lambda a, b: b < a), ("top", lambda a, b: b == 0)):
+        before = first()
+        said = actions.scroll(hwnd, 99, direction)
+        check(f"a multiline box without scroll bar scrolls {direction}", said.startswith("ok") and moved(before, first()), f"{said} | {before} -> {first()}")
 finally:
     win32gui.PostMessage(box["top"], win32con.WM_CLOSE, 0, 0)
     thread.join(3)

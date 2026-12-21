@@ -88,6 +88,27 @@ def _native_scroll(nh, direction, amount):
     return before, after
 
 
+def _edit_scroll(nh, direction, amount):
+    """A multiline text box WITHOUT a scroll bar ignores scroll-bar and wheel messages; its own line messages move the view
+    (not the caret). Returns (first visible line before, after), or None when this is not such a box."""
+    try:
+        cls, style = win32gui.GetClassName(nh).lower(), win32api.GetWindowLong(nh, win32con.GWL_STYLE)
+        if direction not in ("up", "down", "top", "bottom") or not re.search(r"(^|\.)(edit(\.|$)|richedit)", cls) \
+                or not style & 0x0004 or style & win32con.WS_VSCROLL:                                  # ES_MULTILINE
+            return None
+        first = lambda: win32gui.SendMessage(nh, 0x00CE, 0, 0)                                          # EM_GETFIRSTVISIBLELINE
+        before = first()
+        if direction in ("top", "bottom"):
+            lines = win32gui.SendMessage(nh, 0x00BA, 0, 0)                                              # EM_GETLINECOUNT
+            win32gui.SendMessage(nh, 0x00B6, 0, -lines if direction == "top" else lines)                # EM_LINESCROLL
+        else:
+            for _ in range(amount):
+                win32gui.SendMessage(nh, 0x00B5, 2 if direction == "up" else 3, 0)                      # EM_SCROLL, one page
+        return before, first()
+    except Exception:
+        return None
+
+
 def _wheel(nh, x, y, direction, amount):
     """Mouse-wheel MESSAGES posted to the window under the point (screen x, y): the user's mouse does not move."""
     delta = 120 * 3 * amount * (1 if direction in ("up", "left") else -1)
@@ -161,6 +182,11 @@ def scroll(query, target=None, direction="down", amount=1):
         cx, cy = ((l + (rel[0] + rel[2]) // 2, t + (rel[1] + rel[3]) // 2) if rel else ((l + r) // 2, (t + bt) // 2))
         nh = core._child_at(hwnd, cx, cy)[0]
     if nh:
+        res = _edit_scroll(nh, direction, amount)
+        if res is not None:
+            if res[0] == res[1]:
+                return "ok (already at the edge: nothing more to scroll that way)"
+            return f"ok (text box scrolled by its own line messages: first visible line {res[0] + 1} -> {res[1] + 1})"
         res = _native_scroll(nh, direction, amount)
         if res and res[0] != res[1]:
             return f"ok (scroll-bar messages to the control: position {res[0]} -> {res[1]})"
