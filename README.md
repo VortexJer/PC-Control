@@ -311,7 +311,7 @@ You can keep working in the app while Claude works in it, as long as you do not 
 - Shortcuts in apps with no menu entry for them are delivered as keys inside the app; some apps act on keys only while they are in front (Acrobat's zoom, a browser's back): the answer then says there was no visible effect. Web fields are filled through UI Automation (no focus), and web buttons and checkboxes are pressed the same way.
 - Apps without an accessibility tree rely on OCR; apps that draw everything themselves (some games) may need images. On an image,
   the numbered marks are the app's elements and the lines OCR read; a button that is only an icon has no mark and is clicked by `x,y`.
-- VS Code's editor and PyCharm's editor publish no writable text: typing there is refused or unconfirmed, never reported as done. A write that comes back unconfirmed is never retried by itself.
+- Editors that publish no writable field (VS Code, web editors) are typed into by clicking a point and sending characters to the page: reported as unconfirmed until read back. PyCharm's editor is still refused. A write that comes back unconfirmed is never retried by itself.
 - Store apps (Calculator, Clock, Settings) do not draw their content while the display is off, or while they are minimized or
   covered: they are suspended until visible.
 - Notepad++ 8.9 refuses the guard DLL: PC-Control does not start it guarded and says so.

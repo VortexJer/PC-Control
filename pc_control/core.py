@@ -1608,6 +1608,33 @@ def packet_type(hwnd, win, text):
     return f"ok ({len(text)} characters as keys the app read; look to check)"
 
 
+def _page_type(hwnd, text, point=None):
+    """Characters into a Chromium / Electron page (VS Code's editor, web editors): they go where the page's own focus is, so
+    Claude first clicks its point (by message), or relies on the click it already made. Never in the window the user is using."""
+    if user_in(hwnd):
+        return "did not type: you are using this window; your input was left untouched"
+    l, t = win32gui.GetWindowRect(hwnd)[:2]
+    if point is not None:
+        for it in _state.get(hwnd, {}).get("items", {}).values():
+            r = it.rect
+            if r and r[0] <= point[0] <= r[2] and r[1] <= point[1] <= r[3] and is_secret_field(it):
+                return "did not type: that point is a password field"
+        if _post_click(hwnd, point[0] - l, point[1] - t) == "busy":
+            return "did not type: you are pressing the mouse; retry when you let go"
+        time.sleep(0.15)
+    page = chromium_input(hwnd)
+    for i, line in enumerate(text.replace("\r\n", "\n").split("\n")):
+        if i:                                           # a page breaks a line on the Enter KEY; the character alone does nothing
+            time.sleep(0.05)                            # keys travel another way than characters: keep their order
+            win32gui.PostMessage(page, win32con.WM_KEYDOWN, 0x0D, key_lparam(0x0D))
+            win32gui.PostMessage(page, win32con.WM_KEYUP, 0x0D, ctypes.c_int32(key_lparam(0x0D, up=True)).value)
+            time.sleep(0.05)
+        for ch in line:
+            win32gui.PostMessage(page, win32con.WM_CHAR, ord(ch), 0)
+    where = f"after clicking at {_where_img(hwnd, point)}" if point is not None else "where you last clicked in the page"
+    return f"ok ({len(text)} characters through WM_CHAR {where}; unconfirmed)"
+
+
 def type_at(hwnd, text, point, replace=False):
     """Characters for the text area at a screen point whose app publishes no field for it: WM_CHAR to the child window drawn there
     (its own window), never to the focus. Not possible when the point is on the main window itself (no child to address)."""
@@ -1622,6 +1649,8 @@ def type_at(hwnd, text, point, replace=False):
         return done
     if replace:
         return "did not replace: no verified value setter exists at that point; no select-all keys were sent"
+    if chromium_input(hwnd):
+        return _page_type(hwnd, text, point)
     if not child or child == hwnd:
         return ("did not type: nothing at that point has a window of its own, and typing into the app's focus could go anywhere: "
                 "look again and give a field's id")
@@ -2318,6 +2347,8 @@ def type_text(query, text, target=None, replace=False, progress=None):
             time.sleep(0.25)
             back = _read_back(ctrl, text, False)
             return f"ok ({len(text)} characters through WM_CHAR to the field's own window)" + (back or " | unconfirmed: look to check")
+        if (not replace and st["items"][target].kind == "document" and hwnd in LAST_POINT and chromium_input(hwnd)):
+            return _page_type(hwnd, text)                     # the page itself (an editor that publishes no field): Claude clicked in it
         return "did not type: this control exposes no writable value interface; focusing it or sending keys to another field would interfere with your input"
     dest = dest or _focus_hwnd(hwnd)
     if not dest:
