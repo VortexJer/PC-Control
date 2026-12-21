@@ -276,7 +276,9 @@ You can keep working in the app while Claude works in it, as long as you do not 
   selected cell or a cell by address (`target="B3"`, `Sheet2!A1`), Math the formula; each is read back from the document. `read` gives
   the whole Writer text or Calc's used area.
 - **Tk and custom editors (IDLE...):** a text area that publishes nothing takes `type` with `target="x,y"`: the characters go to the
-  window at that point (never to the focus), checked by pixels.
+  window at that point (never to the focus), checked by pixels. A Tk area is first told it has the focus (a message; the real focus does not move). Windows that
+  draw all their own controls (Sublime Text) are clicked at the point and sent the characters. Firefox drops keys sent to it
+  while it is not the focused window, and typing into it this way comes back unconfirmed.
 - **Apps whose UI Automation is very slow** (reported for Premiere Pro, which can freeze while a tree is read): detected while reading and
   from then on read from pixels only.
 
