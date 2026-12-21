@@ -147,8 +147,32 @@ class ValueControlsTests(unittest.TestCase):
                 native.return_value = []
                 self.assertEqual(core.changes(1), "- Fecha=2026-02-02")
 
+    def test_native_field_reacquired_after_resize(self):
+        for count, visible in ((0, True), (1, True), (2, True), (1, False)):
+            with self.subTest(count=count, visible=visible), ExitStack() as stack:
+                original = core.Item("pane", "Fecha", (10, 20, 110, 40), control("PaneControl", "Fecha"))
+                original.aid = "Fecha"
+                current = core.Item("pane", "Fecha", (20, 30, 120, 50), control("PaneControl", "Fecha"))
+                current.aid = "Fecha"
+                stack.enter_context(patch.object(core, "_state", {1: {"rect": (0, 0, 100, 100)}}))
+                stack.enter_context(patch.object(core, "_native", return_value=(101, "sysdatetimepick32")))
+                stack.enter_context(patch.object(core, "surface", return_value="native"))
+                stack.enter_context(patch.object(core, "slow_uia", return_value=False))
+                stack.enter_context(patch.object(core, "popup_windows", return_value=[]))
+                stack.enter_context(patch.object(core, "walk_uia", side_effect=lambda *a, **kw: []))
+                native = stack.enter_context(patch.object(core, "native_editors", return_value=[current] * count))
+                stack.enter_context(patch.object(core.win32gui, "IsWindowVisible", return_value=visible))
+                stack.enter_context(patch.object(core.win32gui, "GetWindowRect", return_value=(0, 0, 200, 200)))
+                expected = current.rect if count == 1 and visible else None
+                self.assertEqual(core.live_rel(1, original), expected)
+                if expected:
+                    self.assertIs(original.ctrl, current.ctrl)
+                    self.assertEqual(original.aid, "Fecha")
+                if not visible:
+                    native.assert_not_called()
 
-def live(executable):
+
+def live(executable, positions=False):
     executable = Path(executable).resolve(strict=True)
     hwnd = core.win32gui.FindWindow(None, "PCC casos nativos")
     assert hwnd, "The existing native fixture is not open; do not launch or restore it here"
@@ -180,22 +204,42 @@ def live(executable):
     print(f"Ayuda=hyperlink {r.width()}x{r.height()}")
     delta = core.changes(hwnd)
     assert "Fecha" not in delta and "Volumen" not in delta, delta
+    if positions:
+        cached_rect = core._state[hwnd]["rect"]
+        l, t, r, b = cached_rect
+        core._state[hwnd]["rect"] = (l, t, r + 1, b)
+        try:
+            fields = [it for it in items if it.name in ("Fecha", "Volumen")]
+            for item in fields + links:
+                expected_rect = item.rect
+                assert core.live_rel(hwnd, item) == expected_rect, (item.name, "not reacquired")
+                assert core.identity_problem(item) is None, (item.name, "identity changed")
+        finally:
+            core._state[hwnd]["rect"] = cached_rect
+        assert core.win32gui.GetWindowRect(hwnd) == before_rect, "Fixture geometry changed"
+        assert core.win32gui.GetWindowPlacement(hwnd) == before_placement, "Fixture state changed"
+        print("native positions verification passed (cached resize only; real window unchanged)")
     print("live native control verification passed")
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 3 and sys.argv[1] in ("--live", "--changes"):
+    if len(sys.argv) == 3 and sys.argv[1] in ("--live", "--changes", "--positions"):
         if sys.argv[1] == "--changes":
             suite = unittest.TestSuite([ValueControlsTests("test_changes_uses_same_readers"),
                                         ValueControlsTests("test_native_dates")])
             result = unittest.TextTestRunner(verbosity=0).run(suite)
             if not result.wasSuccessful():
                 raise SystemExit(1)
-        live(sys.argv[2])
+        if sys.argv[1] == "--positions":
+            suite = unittest.TestSuite([ValueControlsTests("test_native_field_reacquired_after_resize")])
+            result = unittest.TextTestRunner(verbosity=0).run(suite)
+            if not result.wasSuccessful():
+                raise SystemExit(1)
+        live(sys.argv[2], positions=sys.argv[1] == "--positions")
         if sys.argv[1] == "--changes":
             print("native change comparison verification passed")
     elif len(sys.argv) != 1:
-        raise SystemExit("Usage: test_value_controls.py [--live|--changes EXISTING_FIXTURE_EXE]")
+        raise SystemExit("Usage: test_value_controls.py [--live|--changes|--positions EXISTING_FIXTURE_EXE]")
     else:
         suite = unittest.defaultTestLoader.loadTestsFromTestCase(ValueControlsTests)
         result = unittest.TextTestRunner(verbosity=0).run(suite)

@@ -7,6 +7,9 @@ HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.dirname(HERE);
 os.environ["PC_CONTROL_LANG"] = "en"
 from pc_control import actions, core, policy, server
 
+if sys.argv[1:] not in ([], ["--unit"]):
+    raise SystemExit("Usage: test_identity.py [--unit]")
+
 c = {}
 
 
@@ -58,8 +61,8 @@ c["an OCR element has no control to ask: nothing to verify"] = core.identity_pro
 
 # ---------- 2) the namesake search of live_rel ----------
 def fake_tree(items):
-    core.walk_uia = lambda hwnd, rect, **kw: items
-core_walk, core_rect, core_native = core.walk_uia, core.win32gui.GetWindowRect, core._native
+    core.tree = lambda hwnd, rect, **kw: items
+core_tree, core_rect, core_native = core.tree, core.win32gui.GetWindowRect, core._native
 core.win32gui.GetWindowRect = lambda h: (0, 0, 1000, 800)
 core._native = lambda ctrl: (0, "")
 stale = Ctl("Button", "OK", "btnOk"); stale.IsOffscreen = True       # its control is no good any more (hidden): look for it again
@@ -78,7 +81,7 @@ fake_tree([cand("OK", "", ("pane", "Dialog A"), (900, 700, 960, 730))])
 c["a namesake far away and with no id to vouch for it is refused"] = core.live_rel(1, b2) is None
 good = cand("OK", "btnOk", ("pane", "Dialog A"), (140, 120, 200, 150)); fake_tree([good])
 c["the unique namesake, same container and id, is accepted (and the item follows it)"] = core.live_rel(1, base) == (140, 120, 200, 150) and base.ctrl is good.ctrl
-core.walk_uia, core.win32gui.GetWindowRect, core._native = core_walk, core_rect, core_native
+core.tree, core.win32gui.GetWindowRect, core._native = core_tree, core_rect, core_native
 core._state.clear()
 
 # ---------- 3) the policy judges what is there NOW ----------
@@ -229,13 +232,15 @@ async def real():
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
-try:
-    asyncio.run(real())
-except Exception as e:
-    c[f"real app part ran ({e.__class__.__name__}: {e})"] = False
+if "--unit" not in sys.argv:
+    try:
+        asyncio.run(real())
+    except Exception as e:
+        c[f"real app part ran ({e.__class__.__name__}: {e})"] = False
 
 for k, v in c.items():
-    print(("OK   " if v else "FAIL ") + k)
+    if not v or "--unit" not in sys.argv:
+        print(("OK   " if v else "FAIL ") + k)
 ok = all(c.values())
 print(f"identity verification {'passed' if ok else 'FAILED'} ({sum(c.values())}/{len(c)} checks)")
 sys.exit(0 if ok else 1)
