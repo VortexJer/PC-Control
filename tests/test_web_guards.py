@@ -2,7 +2,7 @@
 confirmation of delicate buttons clicked by coordinates, and a final line break pressing Enter. The extension is replaced."""
 from unittest.mock import patch
 
-from pc_control import policy, web
+from pc_control import hook, perm, policy, web
 
 page = {"title": "Tienda · shop.test/"}
 steps = []
@@ -55,4 +55,10 @@ with patch.object(web, "call", hub), patch.object(web, "available", return_value
     assert isinstance(raises("look"), policy.NeedsPermission), "reading the bank page asks first"
     assert web.run("look", {"window": "tab:7"}, confirm=True)
     web._SEEN.clear()
+
+# the Claude Code hook must still ask what the server marked as pending for a tab
+call = {"tool_name": "mcp__PC-Control__click", "tool_input": {"window": "tab:7", "target": "10,10"}}
+with patch.object(policy, "mode", return_value="auto"), patch.object(perm, "take", return_value="=Claude wants to press Pay. Allow?"), \
+        patch.object(perm, "fresh", return_value=False):
+    assert hook.decide(call, commit=False) == "Claude wants to press Pay. Allow?", "a tab's delicate action is never asked"
 print("PASS web guards")

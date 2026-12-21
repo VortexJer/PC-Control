@@ -82,13 +82,16 @@ def _decide(data):
         except (ValueError, IndexError):
             return None
         title = ""; what = T("program", proc=proc)
+    elif str(args.get("window", "")).strip().startswith("tab:"):    # a browser tab (web.py): only the server can judge its page,
+        proc, title, hwnd = "", "", 0                               # so what is left to ask is what the server marked as pending
+        what = T("window", title=str(args.get("window")).strip(), proc="browser tab")
     else:
         hwnd = _find(args.get("window", ""))
         if not hwnd:
             return None
         proc, title = _proc(hwnd), win32gui.GetWindowText(hwnd)
         what = T("window", title=title[:60] or proc, proc=proc)
-    cat = policy.needs_ask(policy.mode(), proc, title)
+    cat = policy.needs_ask(policy.mode(), proc, title) if proc or title else None
     if cat:
         key = policy.window_key(cat, proc, 0 if tool == "open_app" else hwnd)
         if perm.approved(key):
