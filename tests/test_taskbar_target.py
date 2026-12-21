@@ -87,14 +87,16 @@ def panels():
             core.find_window("quick settings"); checks["a closed panel says how to open it"] = False
         except LookupError as e:
             checks["a closed panel says how to open it"] = "network, volume or battery" in str(e)
-    real = win32gui.IsWindowVisible
+    real, rect, cloaked = win32gui.IsWindowVisible, win32gui.GetWindowRect, core._dwm_cloaked
     win32gui.IsWindowVisible = lambda w: True if w == h else real(w)
+    win32gui.GetWindowRect = lambda w: (0, 0, 400, 300) if w == h else rect(w)      # closed, it may also be 0x0 or cloaked
+    core._dwm_cloaked = lambda w: False if w == h else cloaked(w)
     try:
         checks["an open panel is found although EnumWindows misses it"] = h in {p for p, _ in core.taskbar_panels()}
         checks["'quick settings' / 'configuración rápida' reach it in any language"] = (
             core.find_window("quick settings") == h and core.find_window("configuración rápida") == h)
     finally:
-        win32gui.IsWindowVisible = real
+        win32gui.IsWindowVisible, win32gui.GetWindowRect, core._dwm_cloaked = real, rect, cloaked
     ans = server._panel_answer("ok (UI Automation Invoke: x) | changes: no changes | WARNING: NO VISIBLE EFFECT; check with look"
                                " | the plain mouse click had no effect, so it was sent through UI Automation", [(h, "Configuración rápida")])
     checks["the click says the panel opened (not 'no visible effect')"] = ("NO VISIBLE EFFECT" not in ans and f'window "{h}"' in ans
