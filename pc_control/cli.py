@@ -532,7 +532,12 @@ def reinstall(runner=None, client=None):
         log += healed + install(mode, rec.get("scope") or old.get("scope") or "user", bool(rec.get("allow_added") or old.get("allow_added")),
                                **({"runner": runner} if runner else {}))
     if has_codex and client is None:
-        log += codex.reinstall()
+        try:
+            log += codex.reinstall()
+        except RuntimeError as e:
+            if not log:                                  # Codex was all there was to do: that is a failure
+                raise
+            log.append(_t("WARNING: Codex was left as it was: {detail}", "AVISO: Codex se quedó como estaba: {detail}", detail=e))
     if client is None:
         log += clients.reinstall()
     return log

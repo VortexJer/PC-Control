@@ -78,6 +78,17 @@ with patch.object(cli.subprocess, "run", side_effect=fake), patch.object(cli, "p
     cli._running_servers()
 checks["a path with an apostrophe does not break the server search"] = "O''Brien" in calls[0][0][-1]
 
+from pc_control import codex  # noqa: E402
+
+with patch.object(cli, "install", return_value=["claude ok"]), patch.object(cli, "_load", return_value={"mode": "follow"}), \
+     patch.object(cli, "_heal_legacy_dist", return_value=[]), patch.object(codex, "paths", return_value={"record": __file__}), \
+     patch.object(codex, "reinstall", side_effect=RuntimeError("codex mcp add failed")), patch("pc_control.clients.installed", return_value={}):
+    try:
+        said = cli.reinstall()
+    except RuntimeError as e:
+        said = [f"raised {e}"]
+checks["a Codex that fails does not fail the Claude reinstall"] = said[0] == "claude ok" and "codex mcp add failed" in said[-1]
+
 for label, good in checks.items():
     print(("OK   " if good else "FAIL ") + label)
 home.cleanup()
