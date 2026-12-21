@@ -4,6 +4,7 @@ import json, os, tempfile
 
 home = tempfile.mkdtemp()
 os.environ.update(USERPROFILE=home, HOME=home, APPDATA=os.path.join(home, "AppData", "Roaming"),
+                  LOCALAPPDATA=os.path.join(home, "AppData", "Local"),       # never the real profile
                   PC_CONTROL_HOME=os.path.join(home, ".pc-control"))
 from pc_control import brand, cli, clients, cursor, policy
 
@@ -32,6 +33,20 @@ try:
 except RuntimeError as err:
     assert cli.SERVER_NAME in str(err)
 assert open(path, encoding="utf-8").read() == '// mine\n{"servers": {}}\n'
+# the Store build of Claude Desktop reads its own copy of the roaming folder, and Windsurf moved its file when it became Devin Desktop
+where = lambda name: os.path.relpath(clients.CLIENTS[name][1](), home).replace(os.sep, "/")
+store = os.path.join(home, "AppData", "Local", "Packages", "Claude_x", "LocalCache", "Roaming", "Claude")
+assert where("claude-desktop") == "AppData/Roaming/Claude/claude_desktop_config.json"
+os.makedirs(store)
+assert where("claude-desktop") == "AppData/Local/Packages/Claude_x/LocalCache/Roaming/Claude/claude_desktop_config.json"
+devin = os.path.join(home, "AppData", "Roaming", "devin")
+import shutil
+shutil.rmtree(devin)
+assert where("windsurf") == "AppData/Roaming/devin/mcp_config.json"                  # nothing installed: the current app
+os.makedirs(os.path.join(home, ".codeium", "windsurf"), exist_ok=True)
+assert where("windsurf") == ".codeium/windsurf/mcp_config.json"                       # only the old app
+os.makedirs(devin)
+assert where("windsurf") == "AppData/Roaming/devin/mcp_config.json"
 print("PASS clients")
 
 for name, (label, colour, color, rgb) in brand.BRANDS.items():

@@ -1,6 +1,7 @@
 """Other MCP clients (Antigravity, Gemini CLI, Cursor...): each keeps its servers in a JSON file of its own. `install` adds ONE
 entry to it, `uninstall` removes only that entry; the rest of the file is kept, with a copy of the previous version next to it.
 Claude Code and Codex have their own modules (they have a command line for it)."""
+import glob
 import json
 import os
 
@@ -15,15 +16,36 @@ def _roaming(*parts):
     return os.path.join(os.environ.get("APPDATA") or _home("AppData", "Roaming"), *parts)
 
 
+def _claude_desktop():
+    """The Store (MSIX) build sees its OWN copy of the roaming folder: a file written to the plain one is not read by it."""
+    local = os.environ.get("LOCALAPPDATA") or _home("AppData", "Local")
+    for folder in sorted(glob.glob(os.path.join(local, "Packages", "Claude_*", "LocalCache", "Roaming", "Claude"))):
+        return os.path.join(folder, "claude_desktop_config.json")
+    return _roaming("Claude", "claude_desktop_config.json")
+
+
+def _windsurf():
+    """Windsurf became Devin Desktop and moved its file; a machine that only has the old folder still runs the old app."""
+    old = _home(".codeium", "windsurf")
+    if os.path.isdir(old) and not os.path.isdir(_roaming("devin")):
+        return os.path.join(old, "mcp_config.json")
+    return _roaming("devin", "mcp_config.json")
+
+
+def _opencode():
+    plain, commented = _home(".config", "opencode", "opencode.json"), _home(".config", "opencode", "opencode.jsonc")
+    return commented if os.path.exists(commented) and not os.path.exists(plain) else plain
+
+
 # client -> (name people see, where its configuration is, key that holds the servers, entry shape)
 CLIENTS = {
     "antigravity": ("Antigravity", lambda: _home(".gemini", "config", "mcp_config.json"), "mcpServers", "std"),
     "gemini": ("Gemini CLI", lambda: _home(".gemini", "settings.json"), "mcpServers", "std"),
     "cursor": ("Cursor", lambda: _home(".cursor", "mcp.json"), "mcpServers", "std"),
-    "opencode": ("OpenCode", lambda: _home(".config", "opencode", "opencode.json"), "mcp", "opencode"),
-    "windsurf": ("Windsurf", lambda: _home(".codeium", "windsurf", "mcp_config.json"), "mcpServers", "std"),
+    "opencode": ("OpenCode", _opencode, "mcp", "opencode"),
+    "windsurf": ("Windsurf / Devin Desktop", _windsurf, "mcpServers", "std"),
     "vscode": ("VS Code (Copilot)", lambda: _roaming("Code", "User", "mcp.json"), "servers", "vscode"),
-    "claude-desktop": ("Claude Desktop", lambda: _roaming("Claude", "claude_desktop_config.json"), "mcpServers", "std"),
+    "claude-desktop": ("Claude Desktop", _claude_desktop, "mcpServers", "std"),
     "qwen": ("Qwen Code", lambda: _home(".qwen", "settings.json"), "mcpServers", "std"),
     "kiro": ("Kiro", lambda: _home(".kiro", "settings", "mcp.json"), "mcpServers", "std"),
 }

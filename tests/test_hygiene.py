@@ -17,7 +17,7 @@ ALLOWED = ["github.com/VortexJer/PC-Control",
            "github.com/AndreMiras/pycaw", "github.com/CursorTouch/Windows-MCP",   # public projects cited (docs/RESEARCH-APP-FAMILIES.md)
            "api.github.com/repos/",                                  # GitHub's release API (tools/realapps.py), not a person
            'os.environ.get("APPDATA"', 'os.environ.get("LOCALAPPDATA"',   # the variable NAME, not anyone's path
-           '"AppData"', '"APPDATA"', '"LOCALAPPDATA"', 'APPDATA=', '"-appdata"', '"AppData/Local/Programs/',   # folder names under ANY home
+           '"AppData"', '"APPDATA"', '"LOCALAPPDATA"', 'APPDATA=', '"-appdata"', '"AppData/',   # folder names under ANY home
            r'"C:\Users"', r'"C:\\Users"']                             # the Users folder itself: nobody's
 
 def scan(text, patterns):
