@@ -155,8 +155,8 @@ def type_text(hwnd, text, replace=False, progress=None):
     after_ch = call(lambda: doc.Range(pos, pos + 1).Text)
     was_empty = before_ch == "\r" and after_ch == "\r"                          # typing into an empty paragraph
     style_skipped = False
-    # visible typing as in Claude in Chrome: at most 20 steps, 45 ms apart, the bar following; more than 120 characters or a line break: all at once
-    step = -(-len(text) // 20) if progress and len(text) <= 120 and "\r" not in text and "\n" not in text else 0
+    # visible typing as in Claude in Chrome: at most 20 steps, 45 ms apart, the bar following; more than 200 characters or a line break: all at once
+    step = -(-len(text) // 20) if progress and len(text) <= 200 and "\r" not in text and "\n" not in text else 0
     chunks = [text[i:i + max(1, step)] for i in range(0, len(text), max(1, step))] if step else [text]
     for n, chunk in enumerate(chunks):
         rng = call(doc.Range, pos, pos)

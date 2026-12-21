@@ -53,7 +53,7 @@ def type_text(hwnd, text, replace=False, progress=None):
             return None
         value = text.replace("\r\n", "\n").replace("\r", "\n").replace("\n", "\r")
         # visible typing as in Claude in Chrome (<= 20 steps, 45 ms apart, the bar following); long text or line breaks: all at once
-        step = -(-len(value) // 20) if progress and 0 < len(value) <= 120 and "\r" not in value else 0
+        step = -(-len(value) // 20) if progress and 0 < len(value) <= 200 and "\r" not in value else 0
         try:
             if step:
                 import time
