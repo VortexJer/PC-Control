@@ -2546,6 +2546,9 @@ def is_hidden(hwnd):
 
 # ---------- apps opened by PC-Control on your desktop: minimized, with their button in the taskbar ----------
 def open_minimized(command, wait_s=10.0, creationflags=0, env=None):
+    if _asked_app(command)[0]:
+        exe = os.path.basename(_exe_of(command)).lower().removesuffix(".exe")
+        return open_behind(command, exe, wait_s=wait_s, env=env, creationflags=creationflags)
     had = _already_open(command)
     if had:
         return had
@@ -2639,6 +2642,8 @@ def _open_minimized(command, wait_s, creationflags, focus_guard, env=None):
             if h in before or h in found:
                 continue
             try:
+                _watch_window(focus_guard, h)
+                focus_guard.give_back()
                 try:
                     focus_guard.verify_window(h, timeout=3.0)
                 except RuntimeError:
@@ -2991,11 +2996,25 @@ def _already_open(command):
 
 def _remember_single_instance(command):
     """Only a bare Store app launch: with a file or a settings page to open, launching is what opens it."""
-    if re.search(r'shell:AppsFolder\\[^"\s]+![^"\s]+"?$', command):   # an app id has no spaces: anything after one is an argument
+    if _bare_store_launch(command):
         SINGLE_INSTANCE.add(command)
 
 
-def open_behind(command, exe, wait_s=15.0, env=None):
+def _bare_store_launch(command):
+    from .apps import split
+    from shutil import which
+    exe, target = split(command)
+    path = os.path.abspath(which(exe) or exe)
+    explorer = os.path.join(os.environ.get("SystemRoot", "C:/Windows"), "explorer.exe")
+    if os.path.normcase(path) != os.path.normcase(os.path.abspath(explorer)):
+        return False
+    if target.startswith('"') != target.endswith('"'):
+        return False
+    target = target[1:-1] if target.startswith('"') else target
+    return bool(re.fullmatch(r'shell:AppsFolder\\[^"\s]+![^"\s]+', target, re.I))
+
+
+def open_behind(command, exe, wait_s=15.0, env=None, creationflags=0):
     """Open an app NOT minimized but behind all the user's windows, without activating it and without drawing it above anything: its button
     is in the taskbar and its window can be read and used (browsers and some apps hide their content while minimized). The focus is never
     taken by us; the window is sent to the back the instant it is created (see _BackOnCreate). Returns as soon as the window is up."""
@@ -3003,13 +3022,17 @@ def open_behind(command, exe, wait_s=15.0, env=None):
     if had:
         return had
     before = _all_windows(); fg0 = win32gui.GetForegroundWindow()
+    can_reopen = _bare_store_launch(command) and not _open_window_of(before, command)
+    reopened = False
     si = quiet_startup(4)                                   # SW_SHOWNOACTIVATE
     pids = set()
     from .focus import FocusGuard
     focus_guard = FocusGuard(exe).start()
     hook = _BackOnCreate(pids, exe, before, focus_guard).start()
     try:
-        p = focus_guard.launch(command, startupinfo=si, cwd=app_dir(command), env=env); pids.add(p.pid)
+        p = focus_guard.launch(command, startupinfo=si, cwd=app_dir(command), env=env,
+                               creationflags=creationflags)
+        pids.add(p.pid)
         found, t0, last = {}, time.time(), 0.0
         family, next_tree = {p.pid}, 0.0
         via_shell = os.path.basename(_exe_of(command)).lower() in ("explorer", "explorer.exe")
@@ -3041,6 +3064,8 @@ def open_behind(command, exe, wait_s=15.0, env=None):
                 asked = via_shell and win32gui.GetWindowText(h) and app_window(h) and _is_that_app(h, command)
                 if pid == p.pid or psutil_name(pid) == exe or pid in family or frame or asked:   # also a window handed to a running browser
                     try:
+                        _watch_window(focus_guard, h)
+                        focus_guard.give_back()
                         try:
                             focus_guard.verify_window(h, timeout=3.0)
                         except RuntimeError:
@@ -3059,6 +3084,34 @@ def open_behind(command, exe, wait_s=15.0, env=None):
                     _watch_window(focus_guard, had)
                     found[had] = win32gui.GetWindowText(had)[:50]
                     break
+            incomplete = [h for h in found if is_store_frame(h)
+                          and _app_pid(h) == win32process.GetWindowThreadProcessId(h)[1]]
+            if incomplete:
+                last = time.time()                              # a splash frame is not the app's loaded content
+            if (can_reopen and not reopened and len(found) == len(incomplete) == 1
+                    and time.time() - t0 >= 1.5 and time.time() - t0 < wait_s - 1
+                    and not focus_guard.user_recent()):
+                empty = incomplete[0]
+                if (win32gui.GetForegroundWindow() != empty and not focus_guard.user_selected(empty)
+                        and _is_that_app(empty, command)):
+                    # Only our new, untouched, empty view of a bare app launch is retried.
+                    # No files, existing views, user choices or process termination are involved.
+                    reopened = True
+                    try:
+                        win32gui.PostMessage(empty, win32con.WM_CLOSE, 0, 0)
+                    except win32gui.error:
+                        continue
+                    deadline = min(t0 + wait_s, time.time() + 0.5)
+                    while win32gui.IsWindow(empty) and time.time() < deadline:
+                        time.sleep(0.005)
+                    if not win32gui.IsWindow(empty):
+                        found.pop(empty, None)
+                        focus_guard.targets.pop(empty, None)
+                        retry = focus_guard.launch(command, startupinfo=si, cwd=app_dir(command), env=env,
+                                                   creationflags=creationflags)
+                        pids.add(retry.pid)
+                        family.add(retry.pid)
+                        continue
             if any(found.values()) and time.time() - last > 0.3:
                 break
             time.sleep(0.005)
@@ -3069,6 +3122,10 @@ def open_behind(command, exe, wait_s=15.0, env=None):
         t = threading.Timer(BACK_GRACE_S, hook.close); t.daemon = True; t.start()      # keep catching late windows, off the caller's time
         f = threading.Timer(BACK_GRACE_S, focus_guard.close); f.daemon = True; f.start()
     wins = [{"hwnd": h, "title": win32gui.GetWindowText(h)[:50]} for h in found if win32gui.IsWindow(h)]
+    unready = [w["hwnd"] for w in wins if is_store_frame(w["hwnd"])
+               and _app_pid(w["hwnd"]) == win32process.GetWindowThreadProcessId(w["hwnd"])[1]]
+    if unready:
+        raise RuntimeError(f"the packaged app did not load content in its frame {unready}; no input was sent")
     return {"pid": p.pid, "windows": [w for w in wins if w["title"]], "foco_intacto": win32gui.GetForegroundWindow() == fg0,
             "note": "" if wins else "no window with a title (it may have joined a browser that was already open)"}
 

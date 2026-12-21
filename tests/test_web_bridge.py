@@ -27,7 +27,9 @@ async def main():
         await server.type(tab, "Nombre", "Ada ñ", ctx=None)
         await server.click(tab, "Saludar", ctx=None)
         assert "hola Ada ñ" in await server.read(tab, ctx=None)
-        secret = [l.split()[0] for l in (await server.look(tab, ctx=None)).splitlines() if "Clave" in l][0]
+        secret_line = [line for line in (await server.look(tab, ctx=None)).splitlines() if "Clave" in line][0]
+        assert "[secret]" in secret_line, secret_line
+        secret = secret_line.split()[0]
         try:
             await server.type(tab, secret, "x", ctx=None); raise AssertionError("typed into a password field")
         except server.ToolError as e:

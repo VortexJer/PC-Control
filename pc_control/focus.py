@@ -908,18 +908,34 @@ class FocusGuard:
 
     @classmethod
     def for_window(cls, hwnd):
+        import win32gui
         import win32process
         guard = cls("")
-        tid, pid = win32process.GetWindowThreadProcessId(hwnd)
-        refuse_anticheat(pid)                                        # never inside a game protected by anti-cheat
-        arch = process_arch(pid)
-        if arch not in ("native", "x86"):
-            raise RuntimeError("cannot protect this app's focus across different process architectures; action not executed")
-        if not guard.attach(tid, arch):
-            raise RuntimeError(f"cannot protect this app's focus (thread {tid}, error {guard.errors.get(tid)}); action not executed")
-        guard.pids.add(pid)
         try:
-            guard.verify_window(hwnd)
+            def protect(target):
+                tid, pid = win32process.GetWindowThreadProcessId(target)
+                refuse_anticheat(pid)
+                arch = process_arch(pid)
+                if arch not in ("native", "x86"):
+                    raise RuntimeError("cannot protect this app's focus across different process architectures; action not executed")
+                if not guard.attach(tid, arch):
+                    raise RuntimeError(f"cannot protect this app's focus (thread {tid}, error {guard.errors.get(tid)}); action not executed")
+                guard.pids.add(pid)
+                guard.verify_window(target)
+                return tid
+
+            tids = {protect(hwnd)}
+            root = win32gui.GetAncestor(hwnd, 2) or hwnd
+            related = [root] if root != hwnd else []
+            if win32gui.GetClassName(root) == "ApplicationFrameWindow":
+                win32gui.EnumChildWindows(root, lambda child, _: related.append(child)
+                                          if win32gui.IsWindowVisible(child) else None, None)
+            # Packaged content and its system frame can activate independently.
+            # Other embedded processes are not required for an unrelated action.
+            for target in related:
+                tid, _ = win32process.GetWindowThreadProcessId(target)
+                if tid not in tids:
+                    tids.add(protect(target))
         except Exception:
             guard.close()
             raise
