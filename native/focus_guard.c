@@ -177,6 +177,13 @@ static BOOL WINAPI hook_GetKeyboardState(PBYTE state) {
 
 static int WINAPI hook_ToUnicodeEx(UINT vk, UINT scan, const BYTE *state, LPWSTR buf, int cch, UINT flags, HKL hkl) {
     VPOINT *p = keys_live();
+    /* A posted VK_PACKET key carries its character in the lParam's high word, which the app passes here as `scan`. Windows only
+     * knows the character of an INJECTED one, so apps that build text from key messages and ignore WM_CHAR (R's console) got none */
+    if (p && vk == VK_PACKET && (scan & 0xFFFF) && buf && cch > 0) {
+        buf[0] = (WCHAR)scan;
+        InterlockedIncrement(&p->raw_done);                  /* PC-Control counts them: which keys the app really read */
+        return 1;
+    }
     if (p && p->cur_char && (UINT)p->cur_vk == vk && buf && cch > 0) {
         WCHAR a = (WCHAR)(p->cur_char & 0xFFFF), b = (WCHAR)(((ULONG)p->cur_char >> 16) & 0xFFFF);
         buf[0] = a;

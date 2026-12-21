@@ -1,17 +1,17 @@
 {
   "focus_guard_x64.dll": {
-    "source_sha256": "cc994bda07f48ffdc3e3b4a498c7f10bcf9a64224ab73c625121edd975ac85a8",
-    "binary_sha256": "4ef552867c27ba2ef7c9db496a7e30252b07e528cca171989830a127f05d07b3",
+    "source_sha256": "78bd65a05cca7b0e6f84674269931a96171a5a8d5e151c050ce78a698731e361",
+    "binary_sha256": "4931b84b0f1fe3624e8d5a75c7a66ea31af5919a71cf78e89a7fe5c87ddb4a61",
     "compiler": "0.17.1"
   },
   "focus_guard_arm64.dll": {
-    "source_sha256": "cc994bda07f48ffdc3e3b4a498c7f10bcf9a64224ab73c625121edd975ac85a8",
-    "binary_sha256": "c1b8648df4f36e5685ce374feea3c9184b22e9545260afeee8e760dd25dd749a",
+    "source_sha256": "78bd65a05cca7b0e6f84674269931a96171a5a8d5e151c050ce78a698731e361",
+    "binary_sha256": "7285c9a2ace68446872ed525d05f68a9d802a638dfc13d24ad7ab3d27ef6e17d",
     "compiler": "0.17.1"
   },
   "focus_guard_x86.dll": {
-    "source_sha256": "cc994bda07f48ffdc3e3b4a498c7f10bcf9a64224ab73c625121edd975ac85a8",
-    "binary_sha256": "92c30e7734aff3972becaaa40ce2919c78c1f2288374ca38704480a1a9859ac2",
+    "source_sha256": "78bd65a05cca7b0e6f84674269931a96171a5a8d5e151c050ce78a698731e361",
+    "binary_sha256": "4141151ed5d63e36ae5f979f8d5dc771caaa4ae21c08e96eb862865db3470ca5",
     "compiler": "0.17.1"
   },
   "focus_guard_host32.exe": {

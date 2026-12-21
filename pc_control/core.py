@@ -1556,6 +1556,58 @@ def raw_type(hwnd, text, point=None, replace=False):
     return f"ok ({len(text)} characters delivered as keys inside the app only, {where}; unconfirmed: look to check)"
 
 
+def packet_type(hwnd, win, text):
+    """Characters as VK_PACKET keys to `win`, for apps that build text from key messages and ignore WM_CHAR (R's console).
+    The first character is the probe: unless the app converts it (the in-app guard counts that) AND the window changes, nothing
+    was typed and None is returned, so the caller's normal route runs. Otherwise the result, saying how many the app read."""
+    if not text or text[0] in "\r\n\t" or win == chromium_input(hwnd):
+        return None
+    from .focus import FocusGuard, _VP, vpointer_ready
+    try:
+        with FocusGuard.for_window(hwnd):
+            pid = win32process.GetWindowThreadProcessId(win)[1]
+            view = _VP.get(pid, (None, None))[1]
+            if not view or not vpointer_ready(pid):
+                return None
+            until, read = ctypes.c_uint32.from_address(view + 16), ctypes.c_long.from_address(view + 20)   # VPOINT: keys
+            units = text.replace("\r\n", "\n").encode("utf-16-le")
+            units = [int.from_bytes(units[i:i + 2], "little") for i in range(0, len(units), 2)]
+
+            def post(u):
+                vk, scan = {10: (0x0D, 0x1C), 13: (0x0D, 0x1C), 9: (0x09, 0x0F)}.get(u, (0xE7, u))
+                lp = ctypes.c_int32(1 | scan << 16).value
+                win32gui.PostMessage(win, win32con.WM_KEYDOWN, vk, lp)
+                win32gui.PostMessage(win, win32con.WM_KEYUP, vk, ctypes.c_int32((lp & 0xFFFFFFFF) | 0xC0000000).value)
+                return vk == 0xE7
+
+            def wait(count, seconds):
+                end = time.monotonic() + seconds
+                while read.value - start < count and time.monotonic() < end:
+                    time.sleep(0.005)
+                return read.value - start
+
+            try:
+                until.value = (ctypes.windll.kernel32.GetTickCount() + 8000) & 0xFFFFFFFF or 1
+                rect = win32gui.GetWindowRect(win)
+                before, start = grab(win, rect), read.value
+                post(units[0])
+                if not wait(1, 0.15):
+                    return None
+                time.sleep(0.12)
+                after = grab(win, rect)
+                if before is not None and after is not None and before.tobytes() == after.tobytes():
+                    return None
+                sent = 1 + sum([post(u) for u in units[1:]])
+                got = wait(sent, 2 + len(units) / 500)
+            finally:
+                until.value = 0
+    except RuntimeError:
+        return None
+    if got < sent:
+        return f"unconfirmed: the app read {got} of {sent} characters sent as keys; check before retrying"
+    return f"ok ({len(text)} characters as keys the app read; look to check)"
+
+
 def type_at(hwnd, text, point, replace=False):
     """Characters for the text area at a screen point whose app publishes no field for it: WM_CHAR to the child window drawn there
     (its own window), never to the focus. Not possible when the point is on the main window itself (no child to address)."""
@@ -1578,6 +1630,9 @@ def type_at(hwnd, text, point, replace=False):
                 "no characters were sent to the page's current focus; use an accessible field's id")
     if not wait_free_keys(child):
         return "did not type: you are holding a modifier key or typing in this same window; your input was left untouched"
+    done = packet_type(hwnd, child, text)
+    if done:
+        return done
     for ch in text.replace("\r\n", "\n").replace("\n", "\r"):
         win32gui.PostMessage(child, win32con.WM_CHAR, ord(ch), 0)
     return f"ok ({len(text)} characters through WM_CHAR to the window at that point «{win32gui.GetClassName(child)[:24]}»; unconfirmed)"
@@ -2255,6 +2310,9 @@ def type_text(query, text, target=None, replace=False, progress=None):
             # to whatever has the focus; then the field is read back to say whether they arrived
             if not wait_free_keys(nh):
                 return "did not type: you are holding a modifier key or typing in this same window; your input was left untouched"
+            done = packet_type(hwnd, nh, text)
+            if done:
+                return done + (_read_back(ctrl, text, False) or "")
             for ch in text.replace("\r\n", "\n").replace("\n", "\r"):
                 win32gui.PostMessage(nh, win32con.WM_CHAR, ord(ch), 0)
             time.sleep(0.25)
