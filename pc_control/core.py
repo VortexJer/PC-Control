@@ -1613,7 +1613,8 @@ def self_drawn(hwnd):
     a text area (scroll bars). Characters sent to it can only go to ITS own focus, which is set first by clicking its point."""
     kids = []
     try:
-        win32gui.EnumChildWindows(hwnd, lambda k, _: kids.append(win32gui.GetWindowRect(k)), None)
+        win32gui.EnumChildWindows(hwnd, lambda k, _: kids.append(win32gui.GetWindowRect(k))      # a disabled child only paints
+                                  if win32gui.IsWindowVisible(k) and win32gui.IsWindowEnabled(k) else None, None)
         l, t, r, b = win32gui.GetWindowRect(hwnd)
     except Exception:
         return False
