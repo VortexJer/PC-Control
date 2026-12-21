@@ -81,6 +81,10 @@ install with the options recorded last time; `pc-control uninstall --keep-data` 
 (options `-Mode`, `-AllowReads`, `-Editable`, `-Client codex`); `update.ps1` and `uninstall.ps1` (`-KeepData`, `-KeepPackage`) do the
 same as the commands above.
 
+**Other agents:** `pc-control install --client antigravity` (or `gemini`, `cursor`, `opencode`, `windsurf`, `vscode`,
+`claude-desktop`, `qwen`, `kiro`) adds one entry to that app's MCP file and keeps a copy of the previous one; `uninstall --client`
+removes only that entry. Each has its own cursor colour and name. A file with comments is not rewritten: you get the lines to paste.
+
 **Codex:** `pc-control install --client codex` registers the server with `codex mcp add`, installs the skill in
 `~/.agents/skills/pc-control` and a managed block in `$CODEX_HOME/AGENTS.md`. Permission requests reach you through MCP elicitation
 (if Codex cannot show one, the action is refused). Its tools are registered pre-approved in Codex (`default_tools_approval_mode =
