@@ -12,6 +12,8 @@ import struct
 import time
 import urllib.request
 
+import win32gui
+
 from . import envvars, policy
 
 PORTS = {"claude": 17334, "codex": 17333}
@@ -163,7 +165,33 @@ def handles(tool, args):
     """True if this call belongs to the extension."""
     if tool == "open_app":
         return is_url(args.get("command")) and not args.get("hidden") and available()
-    return _tab(args.get("window", "")) is not None
+    if _tab(args.get("window", "")) is not None:
+        return True
+    return _adopt_window(args)
+
+
+def _adopt_window(args):
+    """A Chrome WINDOW whose visible page is one this client already has in the extension is that tab: the call is served by the
+    extension without the agent choosing anything. Other pages (the user's) are left to the normal route."""
+    if not _SEEN or not args.get("window") or not available():          # nothing opened yet: no cost at all
+        return False
+    from . import core
+    try:
+        hwnd = core.find_window(str(args["window"]))
+        if not win32gui.GetClassName(hwnd).startswith("Chrome_WidgetWin"):
+            return False
+        title = re.sub(r" - Google Chrome.*$", "", win32gui.GetWindowText(hwnd))
+        mine = []
+        for line in str(call("tabs", {}, timeout=5)).splitlines():
+            m = re.match(r"(\d+)\*?\s+(.*) · [^·]*$", line)
+            if m and m.group(2).strip() == title.strip():
+                mine.append(int(m.group(1)))
+    except Exception:
+        return False
+    if len(mine) != 1:
+        return False
+    args["window"] = f"tab:{mine[0]}"
+    return True
 
 
 def run(tool, args, confirm=False):
