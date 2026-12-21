@@ -7,7 +7,9 @@
     python tests/run.py --all
 
 A source file names the groups it can affect. core.py and server.py hold everything, so there the CHANGED LINES decide.
-Tests named *_live need their app installed (editor_apps_live takes arguments: run it by hand); test_independence moves the real mouse and only runs when named."""
+LIVE tests use real installed apps (some CLOSE them: Calculator, Office, LibreOffice) or the real mouse: a group or a diff
+never runs them; only --live (and never independence/editor_apps_live: run those by hand).
+"""
 import argparse
 import glob
 import os
@@ -16,6 +18,8 @@ import subprocess
 import sys
 import time
 
+LIVE = {"store_focus", "libreoffice_live", "excel", "word", "powerpoint", "java_live", "rdp_live", "rawinput_live", "readme_apps",
+        "independence", "editor_apps_live"}
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 
@@ -78,6 +82,7 @@ def main():
     ap.add_argument("groups", nargs="*")
     ap.add_argument("--since")
     ap.add_argument("--all", action="store_true")
+    ap.add_argument("--live", action="store_true", help="also the tests that use (and may close) real apps")
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--dry", action="store_true", help="say what would run")
     a = ap.parse_args()
@@ -86,7 +91,7 @@ def main():
             print(f"{g:8} {t}")
         return 0
     if a.all:
-        names = {os.path.basename(f)[5:-3] for f in glob.glob(os.path.join(HERE, "test_*.py"))} - {"independence", "editor_apps_live"}
+        names = {os.path.basename(f)[5:-3] for f in glob.glob(os.path.join(HERE, "test_*.py"))}
     else:
         unknown = [g for g in a.groups if g not in GROUPS]
         if unknown:
@@ -96,6 +101,11 @@ def main():
             names |= set(GROUPS[g].split())
         print("groups:", " ".join(sorted(groups)) or "-")
     names = sorted(n for n in names if os.path.exists(os.path.join(HERE, f"test_{n}.py")))
+    never = {"independence", "editor_apps_live"}
+    left = sorted(n for n in names if n in (never if a.live else LIVE))
+    names = [n for n in names if n not in left]
+    if left:
+        print("not run (real apps or mouse):", " ".join(left))
     if a.dry or not names:
         print(len(names), "tests:", " ".join(names))
         return 0
