@@ -65,7 +65,7 @@ def type_text(hwnd, text, replace=False, progress=None):
                     c = caret(hwnd, doc)
                     if c: progress(*c)
                     time.sleep(0.045)
-                span = doc.Range(start, end)
+                span = doc.Range(start, doc.Range(end, end).Start)     # up to `end` would include the story's own final mark
             else:
                 span.Text = value
         except pywintypes.com_error as error:

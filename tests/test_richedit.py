@@ -41,7 +41,43 @@ class Document:
         return span
 
 
+class RealEndDocument(Document):
+    """Measured on a real RichEdit: the story ends with its own paragraph mark. An insertion point is clamped BEFORE that
+    mark, a range up to the end INCLUDES it, and clearing everything leaves it."""
+    def Range(self, start, end):
+        doc = self
+        last = len(doc.text) - 1
+        if start == end:
+            start = end = min(start, last)
+        span = super().Range(start, end)
+
+        class Kept(type(span)):
+            Start = property(lambda self: self.start)
+
+            @property
+            def Text(self):
+                return doc.text[self.start:self.end]
+
+            @Text.setter
+            def Text(self, value):
+                stop = min(self.end, len(doc.text) - 1)
+                doc.text = doc.text[:self.start] + value + doc.text[stop:]
+                self.end = self.start + len(value)
+        kept = Kept()
+        kept.start, kept.end = span.start, span.end
+        return kept
+
+
 class RichEditTests(unittest.TestCase):
+    def test_typing_in_visible_steps_reads_back_only_what_it_wrote(self):
+        for replace in (False, True):
+            with self.subTest(replace=replace):
+                doc = RealEndDocument("antes\r")
+                with patch.object(richedit, "_document", return_value=doc), patch.object(richedit, "caret", return_value=None):
+                    out = richedit.type_text(1, "rico y largo", replace, progress=lambda *a: None)
+                self.assertTrue(out.startswith("ok"), f"{out} | {doc.text!r}")
+                self.assertEqual(doc.text, ("" if replace else "antes") + "rico y largo\r")
+
     def setUp(self):
         self.doc = Document("original ñ 漢字 🙂\r")
         self.patch = patch.object(richedit, "_document", return_value=self.doc)

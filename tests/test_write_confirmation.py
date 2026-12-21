@@ -53,6 +53,17 @@ class WriteConfirmationTests(unittest.TestCase):
                 self.assertNotRegex(result, r"(?:^|\) )ok\b")
                 self.assertFalse(server._FAST["skip"])
 
+    def test_a_list_with_an_empty_value_is_read_back_from_its_selection(self):
+        from pc_control import actions
+        chosen = SimpleNamespace(GetSelection=lambda: [SimpleNamespace(Name="kiwi")])
+        listbox = SimpleNamespace(GetSelectionPattern=lambda: chosen)
+        with patch.object(actions.core, "field_value", return_value=""):
+            self.assertIn("the control now shows it", actions._readback(listbox, "kiwi"))
+            self.assertIn("WARNING", actions._readback(listbox, "pera"))
+        empty = SimpleNamespace()                       # no selection to ask: an empty value stays a mismatch
+        with patch.object(actions.core, "field_value", return_value=""):
+            self.assertIn("WARNING", actions._readback(empty, "kiwi"))
+
     def test_confirmed_text_is_not_mistaken_for_a_status_marker(self):
         server = self.server
         reply = ('ok (SetValue) | read back: the field now contains the text ("NOT CONFIRMED")'

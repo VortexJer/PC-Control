@@ -777,12 +777,13 @@ def _native_options(nh, combo):
 def _readback(ctrl, text):
     time.sleep(0.1)
     v = core.field_value(ctrl)
-    if v is None:
+    if not v:                                        # a list box publishes an empty value: its selection says what is chosen
         try:
             sel = ctrl.GetSelectionPattern().GetSelection()
             v = ", ".join(s.Name for s in sel)
         except Exception:
-            return ""
+            if v is None:
+                return ""
     ok = text.strip().lower() in (v or "").lower()
     return f" | read back: " + ("the control now shows it" if ok else "WARNING: it shows something else") + f' ("{(v or "")[:40]}")'
 
