@@ -58,7 +58,10 @@ LINES = {                     # core.py / server.py: a changed line or its funct
 
 def changed(since):
     def git(*a):
-        return subprocess.run(["git", "-C", ROOT, *a], capture_output=True, text=True, encoding="utf-8", errors="replace").stdout
+        r = subprocess.run(["git", "-C", ROOT, *a], capture_output=True, text=True, encoding="utf-8", errors="replace")
+        if r.returncode:                                       # a mistyped revision must not read as "nothing changed"
+            sys.exit(f"git {' '.join(a)} failed: {r.stderr.strip()[:200]}")
+        return r.stdout
     base = since or "HEAD"
     files = [f for f in git("diff", "--name-only", base).splitlines() + git("ls-files", "--others", "--exclude-standard").splitlines() if f]
     groups, names = set(), set()
