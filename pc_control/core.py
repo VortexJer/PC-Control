@@ -359,15 +359,77 @@ def dpi_factor(hwnd):
     return 1.0
 
 
+_MOUSE_SCALED = {}       # scale factor -> True if Windows itself converts the coordinates of the mouse messages we post
+
+
+def windows_scales_mouse(hwnd):
+    """Whether Windows turns the coordinates of a posted mouse message into a DPI-unaware window's logical pixels by itself. Some
+    builds do and some do not, and assuming either sends every click elsewhere (divided twice, or not at all): it is measured,
+    once per scale, with an invisible window of our own on the same monitor."""
+    key = round(dpi_factor(hwnd), 2)
+    if key in _MOUSE_SCALED:
+        return _MOUSE_SCALED[key]
+    threading = __import__("threading")
+    ready, arrived, box = threading.Event(), threading.Event(), {}
+    ask = 0x8000 + 0x2A                                            # WM_APP: close the probe
+
+    def proc(h, m, w, l):
+        if m == win32con.WM_MOUSEMOVE:
+            box["x"] = win32api.LOWORD(l)
+            arrived.set()
+            return 0
+        if m == ask:
+            win32gui.DestroyWindow(h)
+            win32gui.PostQuitMessage(0)
+            return 0
+        return win32gui.DefWindowProc(h, m, w, l)
+
+    def window(left, top):
+        try:
+            u = ctypes.windll.user32
+            u.SetThreadDpiAwarenessContext.argtypes = [ctypes.c_void_p]
+            u.SetThreadDpiAwarenessContext(ctypes.c_void_p(-1))             # DPI-unaware, like the app in question
+            wc = win32gui.WNDCLASS()
+            wc.lpszClassName, wc.hInstance, wc.lpfnWndProc = "PC-Control.DpiProbe", win32api.GetModuleHandle(None), proc
+            atom = win32gui.RegisterClass(wc)
+            try:                                                            # never shown: no flicker, no focus
+                box["hwnd"] = win32gui.CreateWindowEx(0x08000080, atom, "", win32con.WS_POPUP, left, top, 200, 100, 0, 0, wc.hInstance, None)
+                ready.set()
+                win32gui.PumpMessages()
+            finally:
+                win32gui.UnregisterClass(atom, wc.hInstance)
+        except Exception:
+            ready.set()
+
+    try:
+        l, t = win32api.GetMonitorInfo(win32api.MonitorFromWindow(hwnd, 2))["Work"][:2]
+        u = ctypes.windll.user32                                            # the unaware thread places it in logical pixels
+        pt = ctypes.wintypes.POINT(l + 10, t + 10)
+        th = threading.Thread(target=window, args=(int(pt.x / key), int(pt.y / key)), daemon=True)
+        th.start()
+        ready.wait(1)
+        probe = box.get("hwnd")
+        if probe and abs(dpi_factor(probe) - key) < 0.02:
+            win32gui.PostMessage(probe, win32con.WM_MOUSEMOVE, 0, 30 << 16 | 150)
+            if arrived.wait(1):
+                _MOUSE_SCALED[key] = abs(box["x"] - 150) > 1
+        if probe:
+            win32gui.PostMessage(probe, ask, 0, 0)
+    except Exception:
+        pass
+    return _MOUSE_SCALED.get(key, False)
+
+
 def to_app_client(hwnd, cx, cy):
-    """Client coordinates in OUR (real) pixels -> the ones the app reads in its mouse messages (its logical pixels if Windows scales it)."""
+    """Client coordinates in OUR (real) pixels -> the ones to put in a mouse message for this window: the app reads its logical
+    pixels if Windows scales it, and either Windows converts them on the way or we do."""
     f = dpi_factor(hwnd)
-    return (round(cx / f), round(cy / f)) if f > 1.01 else (cx, cy)
+    return (round(cx / f), round(cy / f)) if f > 1.01 and not windows_scales_mouse(hwnd) else (cx, cy)
 
 
 def to_app_screen(hwnd, sx, sy):
     """A screen point in real pixels -> the app's own screen coordinates (WM_MOUSEWHEEL carries screen coordinates)."""
-    if dpi_factor(hwnd) <= 1.01:
+    if dpi_factor(hwnd) <= 1.01 or windows_scales_mouse(hwnd):
         return sx, sy
     pt = ctypes.wintypes.POINT(sx, sy)
     try:

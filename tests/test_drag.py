@@ -42,7 +42,9 @@ try:
     with auto.UIAutomationInitializerInThread():
         core.look(str(hw))
         wl, wt = win32gui.GetWindowRect(hw)[:2]
-        px, py = win32gui.ClientToScreen(hw, (20, 230))                 # corner of the canvas on screen
+        kids = []                                                       # the canvas where it really is: a scaled screen moves it
+        win32gui.EnumChildWindows(hw, lambda h, _: kids.append(win32gui.GetWindowRect(h)), None)
+        px, py = max(kids, key=lambda r: (r[3] - r[1]) * (r[2] - r[0]))[:2]      # it is the largest control of the form
         ox, oy = px - wl, py - wt                                       # ... and in window pixels (like an image's coordinates)
         fg0 = win32gui.GetForegroundWindow(); mouse0 = win32gui.GetCursorPos(); in0 = last_input()
         r = core.drag(str(hw), [(ox + 30, oy + 20), (ox + 330, oy + 70)], "line"); time.sleep(0.8)
@@ -50,7 +52,9 @@ try:
         c["line: reply ok"] = r.startswith("ok (drag")
         print("   line reply:", r[:200])
         c["line: the canvas received ONE press, many moves with the button and ONE release"] = s["down"] == 1 and s["up"] == 1 and s["moves"] >= 40 and s["held"] == 0
-        c["line: the path covers end to end (30..330 in x, 20..70 in y)"] = s["minx"] <= 40 and s["maxx"] >= 326 and s["miny"] <= 26 and s["maxy"] >= 66
+        f = core.dpi_factor(hw)          # a scaled (DPI-unaware) app reads its own smaller pixels: neither divided twice nor not at all
+        got, want = [s[k] for k in ("minx", "maxx", "miny", "maxy")], [30 / f, 330 / f, 20 / f, 70 / f]
+        c["line: the path covers end to end (30..330 in x, 20..70 in y)"] = all(abs(g - w) <= 6 for g, w in zip(got, want))
         user_moved = last_input() != in0                                 # the user touched something during the drag: this check proves nothing
         c["the user's mouse did NOT move and focus did not change (if the user did not touch anything during the test)"] = user_moved or (win32gui.GetCursorPos() == mouse0 and win32gui.GetForegroundWindow() == fg0)
         if user_moved: print("WARNING: you touched the mouse or keyboard during the drag; the mouse/focus check does not count this time")
