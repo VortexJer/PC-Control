@@ -239,6 +239,17 @@ def run(tool, args, confirm=False):
     if tool == "scroll":
         way = args.get("direction", "down")
         return _do(tab, *([f"scroll {target or way}"] if way in ("top", "bottom") or target else [f"scroll {way}"] * max(1, int(args.get("amount") or 1))))
+    if tool == "drag":                  # from each point to the next, in CSS pixels of the last image (or element refs)
+        pts = [p.strip().replace(" ", "") for p in str(args.get("points", "")).split(";") if p.strip()]
+        if len(pts) < 2:
+            raise RuntimeError("give at least two points: x1,y1;x2,y2")
+        return _do(tab, *[f"drag {p} {q}" for p, q in zip(pts, pts[1:])])
+    if tool == "show":                  # the user asks where something is: bring that tab forward with the element in view
+        if target:
+            _do(tab, f"scroll {_ref(tab, target)[0]}")
+            _do(tab, f"hover {_ref(tab, target)[0]}")
+        call("tabs", {"action": "show", "tab": tab})
+        return "ok (the tab is in front of the user, pointing at it)" if target else "ok (the tab is in front of the user)"
     if tool == "read":
         start, length = int(args.get("start") or 0), int(args.get("length") or 6000)
         find = args.get("find", "")

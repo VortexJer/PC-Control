@@ -313,7 +313,7 @@ def tool(fn):
     local = inner
 
     def inner(*a, **k):                                        # a browser tab (web.py) is served by the client's extension
-        if fn.__name__ == "windows" or fn.__name__ in ("open_app", "look", "click", "type", "key", "scroll", "read", "steps", "wait_for"):
+        if fn.__name__ == "windows" or fn.__name__ in ("open_app", "look", "click", "type", "key", "scroll", "read", "steps", "wait_for", "drag", "show"):
             bound = inspect.signature(fn).bind_partial(*a, **{x: v for x, v in k.items() if x != "confirm"}).arguments
             if fn.__name__ == "windows":
                 out = local(*a, **k)
