@@ -1556,6 +1556,13 @@ def raw_type(hwnd, text, point=None, replace=False):
     return f"ok ({len(text)} characters delivered as keys inside the app only, {where}; unconfirmed: look to check)"
 
 
+def post_chars(hwnd, text):
+    """WM_CHAR per UTF-16 unit: a character beyond the basic plane (an emoji) travels as its two halves, or it arrives as another."""
+    data = text.encode("utf-16-le", "surrogatepass")
+    for i in range(0, len(data), 2):
+        win32gui.PostMessage(hwnd, win32con.WM_CHAR, int.from_bytes(data[i:i + 2], "little"), 0)
+
+
 def packet_type(hwnd, win, text):
     """Characters as VK_PACKET keys to `win`, for apps that build text from key messages and ignore WM_CHAR (R's console).
     The first character is the probe: unless the app converts it (the in-app guard counts that) AND the window changes, nothing
@@ -1644,8 +1651,7 @@ def _page_type(hwnd, text, point=None, child=None):
             win32gui.PostMessage(page, win32con.WM_KEYDOWN, 0x0D, key_lparam(0x0D))
             win32gui.PostMessage(page, win32con.WM_KEYUP, 0x0D, ctypes.c_int32(key_lparam(0x0D, up=True)).value)
             time.sleep(0.05)
-        for ch in line:
-            win32gui.PostMessage(page, win32con.WM_CHAR, ord(ch), 0)
+        post_chars(page, line)
     where = f"after clicking at {_where_img(hwnd, point)}" if point is not None else "where you last clicked in the page"
     return f"ok ({len(text)} characters through WM_CHAR {where}; unconfirmed)"
 
@@ -1679,8 +1685,7 @@ def type_at(hwnd, text, point, replace=False):
     done = packet_type(hwnd, child, text)
     if done:
         return done
-    for ch in text.replace("\r\n", "\n").replace("\n", "\r"):
-        win32gui.PostMessage(child, win32con.WM_CHAR, ord(ch), 0)
+    post_chars(child, text.replace("\r\n", "\n").replace("\n", "\r"))
     return f"ok ({len(text)} characters through WM_CHAR to the window at that point «{win32gui.GetClassName(child)[:24]}»; unconfirmed)"
 
 
@@ -2359,8 +2364,7 @@ def type_text(query, text, target=None, replace=False, progress=None):
             done = packet_type(hwnd, nh, text)
             if done:
                 return done + (_read_back(ctrl, text, False) or "")
-            for ch in text.replace("\r\n", "\n").replace("\n", "\r"):
-                win32gui.PostMessage(nh, win32con.WM_CHAR, ord(ch), 0)
+            post_chars(nh, text.replace("\r\n", "\n").replace("\n", "\r"))
             time.sleep(0.25)
             back = _read_back(ctrl, text, False)
             return f"ok ({len(text)} characters through WM_CHAR to the field's own window)" + (back or " | unconfirmed: look to check")
@@ -2375,8 +2379,7 @@ def type_text(query, text, target=None, replace=False, progress=None):
         return "did not type: the target has no live control; look again instead of typing at the user's caret"
     if not wait_free_keys(dest):
         return "did not type: you are holding a modifier key or typing in this same window; your input was left untouched"
-    for ch in text.replace("\r\n", "\n").replace("\n", "\r"):                  # a line break is Enter (CR), not LF
-        win32gui.PostMessage(dest, win32con.WM_CHAR, ord(ch), 0)
+    post_chars(dest, text.replace("\r\n", "\n").replace("\n", "\r"))                  # a line break is Enter (CR), not LF
     where = "to the page of this Chromium/Electron app" if page else "to the window"
     return f"ok ({len(text)} characters through WM_CHAR {where}; unconfirmed)"
 

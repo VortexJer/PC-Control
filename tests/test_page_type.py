@@ -22,6 +22,10 @@ with patch.object(core.win32gui, "GetWindowRect", return_value=(0, 0, 800, 600))
                 assert core._page_type(1, "x", (10, 10)).startswith("did not type") and not sent
         finally:
             core._state.pop(1)
+        sent.clear()
+        core.post_chars(5, "a\U0001F600")                      # an emoji is two UTF-16 units, not one value beyond 16 bits
+        assert [w for h, m, w in sent] == [ord("a"), 0xD83D, 0xDE00], sent
+        sent.clear()
     with patch.object(core, "user_in", return_value=True):
         assert core._page_type(1, "x", (100, 100)).startswith("did not type") and not sent
 print("PASS page typing")
