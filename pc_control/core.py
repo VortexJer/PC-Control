@@ -1620,7 +1620,7 @@ def self_drawn(hwnd):
     return sum((x2 - x1) * (y2 - y1) for x1, y1, x2, y2 in kids) < 0.05 * (r - l) * (b - t)
 
 
-def _page_type(hwnd, text, point=None):
+def _page_type(hwnd, text, point=None, child=None):
     """Characters into a Chromium / Electron page (VS Code's editor, web editors): they go where the page's own focus is, so
     Claude first clicks its point (by message), or relies on the click it already made. Never in the window the user is using."""
     if user_in(hwnd):
@@ -1634,7 +1634,9 @@ def _page_type(hwnd, text, point=None):
         if _post_click(hwnd, point[0] - l, point[1] - t) == "busy":
             return "did not type: you are pressing the mouse; retry when you let go"
         time.sleep(0.15)
-    page = chromium_input(hwnd) or hwnd
+    page = child or chromium_input(hwnd) or hwnd
+    if child:           # a toolkit that drops keys while its window lacks the focus (Tk): tell that child it has it; nothing moves
+        win32gui.PostMessage(child, win32con.WM_SETFOCUS, 0, 0)
     for i, line in enumerate(text.replace("\r\n", "\n").split("\n")):
         if i:                                           # a page breaks a line on the Enter KEY; the character alone does nothing
             time.sleep(0.05)                            # keys travel another way than characters: keep their order
@@ -1663,6 +1665,8 @@ def type_at(hwnd, text, point, replace=False):
         return "did not replace: no verified value setter exists at that point; no select-all keys were sent"
     if chromium_input(hwnd) or self_drawn(hwnd):
         return _page_type(hwnd, text, point)
+    if child and win32gui.GetClassName(child) == "TkChild":
+        return _page_type(hwnd, text, point, child)
     if not child or child == hwnd:
         return ("did not type: nothing at that point has a window of its own, and typing into the app's focus could go anywhere: "
                 "look again and give a field's id")
