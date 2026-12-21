@@ -2,6 +2,7 @@
 from contextlib import ExitStack
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -65,6 +66,21 @@ class AliasTests(unittest.TestCase):
                     expected = ('explorer.exe "shell:AppsFolder\\Own.Code_123!App"', "Store app", "explorer")
                 self.assertEqual(apps.resolve(name), expected)
 
+    def test_environment_paths_expand_only_the_executable(self):
+        with tempfile.TemporaryDirectory(prefix="pc-control own alias ") as directory, ExitStack() as stack:
+            executable = Path(directory) / "own app.exe"
+            executable.touch()
+            stack.enter_context(patch.dict(os.environ, {"PCC_OWN_DIR": directory,
+                                                        "PCC_OWN_EXE": str(executable),
+                                                        "PCC_OWN_LITERAL": "must-not-expand"}))
+            suffix = '--own-argument "%PCC_OWN_LITERAL%"'
+            paths = ("%PCC_OWN_EXE%", '"%PCC_OWN_EXE%"',
+                     f"%PCC_OWN_DIR%{os.sep}own app.exe", f'"%PCC_OWN_DIR%{os.sep}own app.exe"')
+            for path in paths:
+                with self.subTest(path=path):
+                    self.assertEqual(apps.resolve(f"{path} {suffix}"),
+                                     (f'"{executable}" {suffix}', "expanded executable path", "own app"))
+
     def test_missing_or_nonmatching_names_are_not_guessed(self):
         with ExitStack() as stack:
             stack.enter_context(patch.object(apps.shutil, "which", return_value=None))
@@ -88,9 +104,24 @@ def installed_check():
     print("installed alias verification passed")
 
 
+def expanded_launch_check():
+    with patch.dict(os.environ, {"PCC_OWN_EXE": sys.executable, "PCC_OWN_LITERAL": "must-not-expand"}):
+        command = '\"%PCC_OWN_EXE%\" -I -c "import sys; print(sys.argv[1])" "%PCC_OWN_LITERAL%"'
+        resolved, how, executable = apps.resolve(command)
+        assert executable == Path(sys.executable).stem.lower(), (executable, resolved)
+        assert how == "expanded executable path", how
+        result = subprocess.run(resolved, capture_output=True, text=True, timeout=5,
+                                creationflags=subprocess.CREATE_NO_WINDOW)
+        assert result.returncode == 0, (result.returncode, result.stderr)
+        assert result.stdout.strip() == "%PCC_OWN_LITERAL%", result.stdout
+    print("expanded executable launch verification passed")
+
+
 if __name__ == "__main__":
     if sys.argv[1:] == ["--installed"]:
         installed_check()
+    elif sys.argv[1:] == ["--expanded"]:
+        expanded_launch_check()
     else:
         result = unittest.main(exit=False)
         if result.result.wasSuccessful():

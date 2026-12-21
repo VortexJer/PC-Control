@@ -20,7 +20,8 @@ def split(command):
     if not command.startswith('"'):                  # an unquoted path with spaces (C:/Program Files/App/app.exe arg): the longest
         low = command.lower()                        # prefix ending in .exe that exists is the program
         for i in [j + 4 for j in range(len(low)) if low.startswith(".exe", j)][::-1]:
-            if (i == len(command) or command[i] == " ") and " " in command[:i] and os.path.isfile(command[:i]):
+            if ((i == len(command) or command[i] == " ") and " " in command[:i]
+                    and os.path.isfile(os.path.expandvars(command[:i]))):
                 return command[:i], command[i:].strip()
     try:
         parts = shlex.split(command, posix=False)
@@ -115,7 +116,10 @@ def resolve(command):
             if program:
                 return (f'"{program}" "{path}" {rest}'.strip(), "opened with its program",
                         os.path.splitext(os.path.basename(program))[0].lower())
-        return command, "as written", os.path.splitext(os.path.basename(exe))[0].lower()
+        expanded = os.path.expandvars(exe) != exe
+        resolved = f'"{path}" {rest}'.strip() if expanded else command
+        return (resolved, "expanded executable path" if expanded else "as written",
+                os.path.splitext(os.path.basename(path))[0].lower())
     full = command.strip().casefold()
     alias_name = next((name for name in sorted(ALIASES, key=len, reverse=True)
                        if full == name or (full.startswith(name) and full[len(name):len(name) + 1].isspace())), None)
