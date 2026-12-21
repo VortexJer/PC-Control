@@ -171,20 +171,22 @@ def handles(tool, args):
 
 
 def _adopt_window(args):
-    """A Chrome WINDOW whose visible page is one this client already has in the extension is that tab: the call is served by the
-    extension without the agent choosing anything. Other pages (the user's) are left to the normal route."""
+    """A Chrome window showing one of this client's own extension pages is that tab: the call is served by the extension without
+    the agent choosing anything. A title alone proves nothing (the user may have the same page open), so it takes both: the
+    extension says that tab is the ACTIVE one of its window, and only ONE browser window carries that title. Any doubt: the
+    normal route, which acts on exactly the window asked for."""
     if not _SEEN or not args.get("window") or not available():          # nothing opened yet: no cost at all
         return False
     from . import core
     try:
         hwnd = core.find_window(str(args["window"]))
-        if not win32gui.GetClassName(hwnd).startswith("Chrome_WidgetWin"):
+        title = _page_title(hwnd)
+        if not title or sum(_page_title(h) == title for h in _browser_windows()) != 1:
             return False
-        title = re.sub(r" - Google Chrome.*$", "", win32gui.GetWindowText(hwnd))
         mine = []
         for line in str(call("tabs", {}, timeout=5)).splitlines():
-            m = re.match(r"(\d+)\*?\s+(.*) · [^·]*$", line)
-            if m and m.group(2).strip() == title.strip():
+            m = re.match(r"(\d+)\*?\s+(.*) · [^·]*? \[active\]$", line)
+            if m and m.group(2).strip() == title:
                 mine.append(int(m.group(1)))
     except Exception:
         return False
@@ -192,6 +194,20 @@ def _adopt_window(args):
         return False
     args["window"] = f"tab:{mine[0]}"
     return True
+
+
+def _page_title(hwnd):
+    """The page a Google Chrome window shows, from its title; "" for any other window."""
+    if not win32gui.GetClassName(hwnd).startswith("Chrome_WidgetWin"):
+        return ""
+    m = re.match(r"(.*) - Google Chrome(?:$| .*)", win32gui.GetWindowText(hwnd))
+    return m.group(1).strip() if m else ""
+
+
+def _browser_windows():
+    found = []
+    win32gui.EnumWindows(lambda h, _: found.append(h) if win32gui.IsWindowVisible(h) else None, None)
+    return found
 
 
 def run(tool, args, confirm=False):
