@@ -10,6 +10,7 @@ shell is worse than not typing. The terminal Claude Code itself runs in is never
 """
 import ctypes, ctypes.wintypes as wt, json, os, re, subprocess, sys
 import win32gui, win32process
+from . import safepy
 
 TERMINAL_CLASSES = ("CASCADIA_HOSTING_WINDOW_CLASS", "ConsoleWindowClass")
 
@@ -61,7 +62,7 @@ def _norm(title):
 
 
 def helper(req, timeout=20):
-    p = subprocess.run([sys.executable, "-m", "pc_control._conhelper"], input=json.dumps(req), capture_output=True, text=True,
+    p = subprocess.run([sys.executable] + safepy.module_args("pc_control._conhelper", os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), input=json.dumps(req), capture_output=True, text=True,
                        encoding="utf-8", errors="replace", creationflags=0x08000000, timeout=timeout)
     try:
         out = json.loads(p.stdout)

@@ -36,7 +36,7 @@ class CodexTests(unittest.TestCase):
     def test_registration(self):
         self.install()
         self.assertEqual(self.calls, [["mcp", "add", "PC-Control", "--env", "PC_CONTROL_MODE=follow",
-            "--env", "PC_CONTROL_CLIENT=codex", "--env", "PYTHONUTF8=1", "--", "PY", "-m", "pc_control.server"]])
+            "--env", "PC_CONTROL_CLIENT=codex", "--env", "PYTHONUTF8=1", "--", *cli.server_command("PY")]])
         self.assertFalse(Path(cli.claude_home()).exists())
 
     def test_idempotent_and_exact_uninstall(self):

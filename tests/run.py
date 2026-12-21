@@ -31,7 +31,7 @@ GROUPS = {
     "launch": "launcher launcher_family lifecycle launch_focus store_launch_regressions reused_window",
     "reading": "slow_tree squeeze winui server steps sparse_tree",
     "web": "web web_bridge web_adopt web_guards",
-    "clients": "clients codex cli cli_language hook perm_sessions",
+    "clients": "clients codex cli cli_language hook perm_sessions no_cwd_import",
     "policy": "policy decide anticheat loop_guard hang",
     "visuals": "cursor animation_sync mark",
     "hidden": "hidden hidden_cleanup no_hidden",

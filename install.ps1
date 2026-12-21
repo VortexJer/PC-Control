@@ -81,7 +81,12 @@ if ($hasLegacy) {
     }
 }
 
-$hasSource = Test-Path (Join-Path $PSScriptRoot 'pyproject.toml')
+# only OUR source: this script saved next to another project's pyproject.toml must not install (and run the build code of) that project
+$toml = if ($PSScriptRoot) { Join-Path $PSScriptRoot 'pyproject.toml' }
+$hasSource = [bool]($toml -and (Test-Path $toml) -and (Select-String -Path $toml -Pattern '^name\s*=\s*"claude-pc-control"' -Quiet))
+# Python puts the folder it starts in first on its import path: never one where someone else's files could be
+Push-Location $env:SystemRoot
+try {
 if ($Editable) {
     if (-not $hasSource) {
         throw (Get-PcControlText '-Editable needs the full source folder (pyproject.toml next to this script).' `
@@ -104,3 +109,4 @@ Write-Host (Get-PcControlText `
     "`nPC-Control installed for $Client. Reconnect MCP or open a NEW session; the tools appear as PC-Control." `
     "`nPC-Control instalado para $Client. Reconecta MCP o abre una sesión NUEVA; las herramientas aparecen como PC-Control.") `
     -ForegroundColor Green
+} finally { Pop-Location }

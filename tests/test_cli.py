@@ -33,7 +33,7 @@ try:
     rm_i = calls.index(["mcp", "remove", "PC-Control", "-s", "user"]); add = calls[rm_i + 1]
     c["install: removes any previous registration and registers as PC-Control"] = add[:5] == ["mcp", "add", "PC-Control", "-s", "user"]
     c["install: also removes the old 'pcsight' server, in every scope"] = all(["mcp", "remove", "pcsight", "-s", sc] in calls for sc in ("user", "project", "local"))
-    c["install: mode and python in the command"] = "PC_CONTROL_MODE=auto" in add and add[-3:] == ["PY", "-m", "pc_control.server"]
+    c["install: mode and python in the command"] = "PC_CONTROL_MODE=auto" in add and add[-3:] == cli.server_command("PY")
     s = read(skill_md)
     c["install: writes the skill with its marker, in English"] = (s.startswith("---") and "name: pc-control" in s and cli.MARKER in s and "[LAST USED]" in s
                                                                  and "[IN USE]" in s and "mcp__PC-Control__" in s)
@@ -42,7 +42,7 @@ try:
     c["install: does not touch settings without --allow-reads (it only adds the hooks)"] = st0 == original
     c["install: registers the PreToolUse and PermissionRequest hooks (forward slashes)"] = (
         hooks_all["PreToolUse"][0]["matcher"] == "mcp__PC-Control__.*" and hooks_all["PermissionRequest"][0]["matcher"] == "mcp__PC-Control__.*"
-        and hooks_all["PreToolUse"][0]["hooks"][0]["command"] == "PY -m pc_control.hook")
+        and hooks_all["PreToolUse"][0]["hooks"][0]["command"] == 'PY -c "%s"' % cli.safepy.module_args("pc_control.hook")[1])
     c["install: does not put ask rules (they made a dialog blink on every call)"] = "ask" not in rd(settings).get("permissions", {})
     c["install: leaves the record"] = rd(record)["mode"] == "auto" and rd(record)["allow_added"] == [] and rd(record)["claude_md_created"] is True
     c["install: backs up settings.json"] = os.path.exists(bak) and rd(bak) == original
@@ -131,12 +131,12 @@ try:
     c["update: detects a git checkout as the source to pull"] = cli._installed()[1] == os.path.dirname(os.path.dirname(os.path.abspath(cli.__file__)))
     # 13b) what Claude Code runs: the `pc-control-mcp` launcher (a name Guard-like tools can recognize), the module form as a fallback
     exe = cli.server_exe()
-    c["server command: an explicit python always gets the module form"] = cli.server_command("PY") == ["PY", "-m", "pc_control.server"]
+    c["server command: an explicit python always gets the module form"] = cli.server_command("PY") == ["PY"] + cli.safepy.module_args("pc_control.server")
     c["server command: default is the pc-control-mcp launcher when pip made one (full path, so it does not depend on PATH)"] = (
-        cli.server_command() == [exe] if exe else cli.server_command() == [sys.executable, "-m", "pc_control.server"])
+        cli.server_command() == [exe] if exe else cli.server_command() == [sys.executable] + cli.safepy.module_args("pc_control.server"))
     calls.clear(); cli.install("follow", runner=fake)
     add = next(x for x in calls if x[:2] == ["mcp", "add"])
-    c["install: registers the launcher (or the module form without one)"] = (add[add.index("--") + 1:] == [exe] if exe else add[-2:] == ["-m", "pc_control.server"])
+    c["install: registers the launcher (or the module form without one)"] = (add[add.index("--") + 1:] == [exe] if exe else add[add.index("--") + 1:] == cli.server_command())
     c["install: the launcher path has no shell-eaten backslash problem (it is passed as one argument)"] = (not exe) or os.path.isabs(add[-1])
     # 14) the package was renamed (pc-control -> claude-pc-control) and both own the SAME files: the old one has to go FIRST
     import importlib.metadata as imd
@@ -170,7 +170,7 @@ try:
         # update() of a normal install: uninstall old -> install new (uninstalling AFTER would delete the new files)
         ran.clear(); present.clear(); present.add("pc-control"); cli._installed = lambda: ("0.5.3", None)
         cli.update()
-        iu = next((i for i, x in enumerate(ran) if pip_u(x)), -1); ii = next((i for i, x in enumerate(ran) if pip_i(x) and (cli.DIST in x or cli.REPO_ZIP in x)), -1)
+        iu = next((i for i, x in enumerate(ran) if pip_u(x)), -1); ii = next((i for i, x in enumerate(ran) if pip_i(x) and cli.DIST in x), -1)
         c["update (normal install): the old package is removed BEFORE the new one is installed"] = 0 <= iu < ii
         # update() of a git checkout: pull -> uninstall old -> pip install -e
         ran.clear(); present.clear(); present.add("pc-control"); cli._installed = lambda: ("0.5.3", ROOT_DIR)

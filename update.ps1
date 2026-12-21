@@ -60,6 +60,9 @@ function Remove-LegacyPackage {
 # the launcher cannot even be renamed. Say so BEFORE touching anything, or stop those servers when asked with -StopServers.
 # Only servers that run THIS Python's pip launcher block pip (Windows cannot replace a running .exe). Sessions of 0.8.4.6 and later run a
 # copy in ~/.pc-control/bin and never block it; servers of another installation (another Python, a venv) are not this update's business.
+# Python puts the folder it starts in first on its import path: never one where someone else's files could be
+Push-Location $env:SystemRoot
+try {
 $launchers = @((Get-Python "import sysconfig, os`nfor s in ('nt', 'nt_user'):`n    try: print(os.path.join(sysconfig.get_path('scripts', s), 'pc-control-mcp.exe').lower())`n    except KeyError: pass").out | Where-Object { $_ })
 $servers = @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and ($launchers -contains $_.ExecutablePath.ToLower()) })
 if ($servers.Count) {
@@ -95,3 +98,4 @@ if ($LASTEXITCODE -ne 0) {
 }
 Write-Host (Get-PcControlText "`nPC-Control is up to date. Open a NEW Claude Code session to load it." `
     "`nPC-Control está actualizado. Abre una sesión NUEVA de Claude Code para cargarlo.") -ForegroundColor Green
+} finally { Pop-Location }

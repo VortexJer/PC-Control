@@ -14,7 +14,7 @@ managed block to ~/.claude/CLAUDE.md and registers the permission hooks.
 ~/.pc-control data folder too. Nothing that was not put there by `install` is touched.
 """
 import argparse, json, os, shutil, subprocess, sys
-from . import envvars
+from . import envvars, safepy
 from .ui_text import lang
 
 
@@ -189,7 +189,7 @@ def _hook_add(settings_path, py):
     for ev in HOOK_EVENTS:
         lst = s.setdefault("hooks", {}).setdefault(ev, [])
         lst[:] = [e for e in lst if not _is_our_hook(e)]
-        lst.append({"matcher": HOOK_MATCHER, "hooks": [{"type": "command", "command": f"{_short(py)} -m {HOOK_MARK}"}]})
+        lst.append({"matcher": HOOK_MATCHER, "hooks": [{"type": "command", "command": f'{_short(py)} {safepy.module_args(HOOK_MARK)[0]} "{safepy.module_args(HOOK_MARK)[1]}"'}]})
     _save(settings_path, s)
 
 
@@ -258,8 +258,6 @@ LEGACY_MARKERS = ("<!-- installed-by: pcsight -->",)
 LEGACY_RECORDS = ("pcsight-install.json",)
 LEGACY_TOOL_PREFIXES = ("mcp__pcsight__",)
 LEGACY_MD = (("<!-- pcsight:begin", "<!-- pcsight:end -->"),)
-REPO_ZIP = "https://github.com/VortexJer/PC-Control/archive/refs/heads/main.zip"
-
 
 def migrate(runner=None):
     """Remove what EARLIER versions left behind, so any version can be updated: the old "pcsight" server, skill, CLAUDE.md block,
@@ -325,7 +323,7 @@ def migrate(runner=None):
     try:
         import importlib.metadata as md
         md.distribution("pcsight")
-        subprocess.run([sys.executable, "-m", "pip", "uninstall", "-y", "pcsight"], capture_output=True)
+        subprocess.run([sys.executable, "-m", "pip", "uninstall", "-y", "pcsight"], capture_output=True, cwd=sys.prefix)
         log.append(_t("old 'pcsight' package uninstalled", "paquete antiguo 'pcsight' desinstalado"))
     except Exception:
         pass
@@ -356,7 +354,7 @@ def drop_legacy_dist():
             md.distribution(name)
         except md.PackageNotFoundError:
             continue
-        p = subprocess.run([sys.executable, "-m", "pip", "uninstall", "-y", name], capture_output=True, text=True)
+        p = subprocess.run([sys.executable, "-m", "pip", "uninstall", "-y", name], capture_output=True, text=True, cwd=sys.prefix)
         if p.returncode != 0:
             raise RuntimeError(_t("could not uninstall the old '{name}' package: {detail}",
                                   "no se pudo desinstalar el paquete antiguo '{name}': {detail}",
@@ -381,8 +379,9 @@ def _heal_legacy_dist():
     log = drop_legacy_dist()
     if log:
         _, src = _installed()
-        target = ["-e", src] if src else [REPO_ZIP]
-        q = subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--force-reinstall", "--no-deps"] + target, capture_output=True, text=True)
+        target = ["-e", src] if src else [DIST]                  # a published release, never the unsigned main branch
+        q = subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--force-reinstall", "--no-deps"] + target,
+                           capture_output=True, text=True, cwd=sys.prefix)
         if q.returncode != 0:
             raise RuntimeError(_t("could not put '{dist}' back after removing the old package: {detail}",
                                   "no se pudo reinstalar '{dist}' tras quitar el paquete antiguo: {detail}",
@@ -411,6 +410,7 @@ def _running_servers():
         return []
     # only servers running PIP's launcher block an update; since 0.8.4.6 sessions run a copy (see server_exe) and never block it
     pat = exe.replace("[", "`[").replace("]", "`]")[:-1] + "[" + exe[-1] + "]"     # `ex[e]`: this very command line does not match itself
+    pat = pat.replace("'", "''")                                      # inside a PowerShell single-quoted string
     ps = ("Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*" + pat + "*' } | ForEach-Object { $_.ProcessId }")
     p = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", ps], capture_output=True, text=True)
     return sorted({int(x) for x in p.stdout.split() if x.isdigit() and int(x) != os.getpid()})
@@ -434,7 +434,8 @@ def _installed():
 
 def _code_version():
     """The version of the code Python would load NOW (a fresh process: after an update it is the new one)."""
-    p = subprocess.run([sys.executable, "-c", "import pc_control; print(pc_control.__version__)"], capture_output=True, text=True)
+    p = subprocess.run([sys.executable, "-c", "import pc_control; print(pc_control.__version__)"], capture_output=True, text=True,
+                       cwd=sys.prefix)                 # never the current folder: an older checkout there would answer instead
     return p.stdout.strip() or "?"
 
 
@@ -460,7 +461,7 @@ def _update_in_new_window(stop_servers):
     """pip cannot replace `pc-control.exe` while it is running, and this very command IS that program. So the update runs in a new window
     through `python -m`, which starts when this launcher (and the python child it runs) has exited."""
     cmd = [sys.executable, "-m", "pc_control.cli", "update", "--after-exit", f"{os.getpid()},{os.getppid()}"] + (["--stop-servers"] if stop_servers else [])
-    subprocess.Popen(cmd, creationflags=0x00000010)                         # CREATE_NEW_CONSOLE
+    subprocess.Popen(cmd, creationflags=0x00000010, cwd=sys.prefix)         # CREATE_NEW_CONSOLE
 
 def update(stop_servers=False):
     """Bring the installed PC-Control up to date from ANY earlier version, then reinstall it with the same settings."""
@@ -485,11 +486,11 @@ def update(stop_servers=False):
         log.append(_t("source updated ({path}): {detail}", "código actualizado ({path}): {detail}",
                       path=src, detail=(p.stdout.strip().splitlines() or ['ok'])[-1]))
         log += drop_legacy_dist()
-        q = subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-e", src], capture_output=True, text=True)
+        q = subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-e", src], capture_output=True, text=True, cwd=sys.prefix)
     else:                                                             # a normal install: the latest RELEASE from PyPI; GitHub if PyPI fails
         log += drop_legacy_dist()
         q = subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--upgrade", "--no-cache-dir", DIST],
-                           capture_output=True, text=True)
+                           capture_output=True, text=True, cwd=sys.prefix)
         if q.returncode == 0:
             log.append(_t("latest release installed from PyPI", "última versión instalada desde PyPI"))
         # No fallback to the unsigned main.zip of GitHub: only published releases are installed automatically.
@@ -497,7 +498,7 @@ def update(stop_servers=False):
         raise RuntimeError(_t("pip failed: {detail}", "pip falló: {detail}",
                               detail=(q.stdout + q.stderr).strip()[-300:]))
     r = subprocess.run([sys.executable, "-m", "pc_control.cli", "reinstall"], capture_output=True, text=True,
-                       encoding="utf-8", errors="replace")                          # the NEW code installs itself
+                       encoding="utf-8", errors="replace", cwd=sys.prefix)                          # the NEW code installs itself
     if r.returncode != 0:
         raise RuntimeError(_t("reinstall failed: {detail}", "la reinstalación falló: {detail}",
                               detail=(r.stdout + r.stderr).strip()[-300:]))
@@ -627,7 +628,7 @@ def server_command(python=None):
     """What Claude Code runs. By default the `pc-control-mcp` launcher: a program with its own name, which tools that police agents (Guard)
     can recognize, unlike `python -m ...` (every Python program is `python`). With no launcher, or an explicit python, the module form."""
     exe = None if python else server_exe()
-    return [exe] if exe else [python or sys.executable, "-m", "pc_control.server"]
+    return [exe] if exe else [python or sys.executable] + safepy.module_args("pc_control.server")
 
 
 def install(mode="follow", scope="user", allow_reads=False, runner=run_claude, python=None):
