@@ -1484,7 +1484,8 @@ def key(window: str, name: str, target: str = "", confirm: bool = False) -> str:
         if _term(hwnd, hidden):
             return _terminal_key(hwnd, name)
         pt = _screen_target(hwnd, target)
-        return _act(hwnd, hidden, lambda: core.key(str(hwnd), name, pt))
+        item = _target(target, True, hwnd) if str(target).strip() else None
+        return _act(hwnd, hidden, lambda: core.key(str(hwnd), name, pt, item if isinstance(item, int) else None))
     return _on(window, run)
 
 

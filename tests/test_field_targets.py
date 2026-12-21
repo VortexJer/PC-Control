@@ -37,6 +37,8 @@ def window():
     box["nested"] = edit(panel, "nested", 10)
     for name, y, style in (("button", 200, 0), ("checkbox", 230, 3)):        # BS_PUSHBUTTON, BS_AUTOCHECKBOX
         box[name] = win32gui.CreateWindowEx(0, "Button", name, win32con.WS_CHILD | win32con.WS_VISIBLE | style, 10, y, 120, 26, top, 0, wc.hInstance, None)
+    box["lines"] = win32gui.CreateWindowEx(0x200, "Edit", "\r\n".join(f"line {i}" for i in range(40)), win32con.WS_CHILD | win32con.WS_VISIBLE | 0x0004,
+                                           270, 10, 130, 70, top, 0, wc.hInstance, None)       # multiline, no scroll bar
     win32gui.ShowWindow(top, win32con.SW_SHOWNOACTIVATE)
     win32gui.SetWindowPos(top, win32con.HWND_BOTTOM, 0, 0, 0, 0, win32con.SWP_NOMOVE | win32con.SWP_NOSIZE | win32con.SWP_NOACTIVATE)
     ready.set()
@@ -98,9 +100,22 @@ try:
             check(f"typing at the point of the {name} field changes nothing (replace={replace})", read(box[name]) == FIELDS[name][1], f"{said} | now: {read(box[name])}")
     said = core.type_text(hwnd, "+mas", ids["normal"])
     check("an ordinary field still takes text", read(box["normal"]) == "antes+mas" and said.startswith("ok"), f"{said} | {read(box['normal'])}")
+    from pc_control import server
+    # the fixture lives in a python.exe, which the policy treats as a console: only the window gate is bypassed, for this window
+    server._gate = lambda *a, **k: box["top"]
+    server._term = lambda *a, **k: False
+    server._key_guard = server._recheck_window = lambda *a, **k: None
+    win32gui.SetWindowText(box["normal"], "antes")
+    for k in ("end", "backspace"):                                      # the target never had the focus
+        said = server.RAW["key"](hwnd, k, str(ids["normal"]))
+        time.sleep(0.2)
+    check("a key with a target reaches that field", read(box["normal"]) == "ante", f"{said} | {read(box['normal'])!r}")
+    said = server.RAW["key"](hwnd, "delete", str(ids["disabled"]))
+    time.sleep(0.2)
+    check("a key aimed at a disabled field is refused", said.startswith("did not press") and read(box["disabled"]) == "gris", f"{said} | {read(box['disabled'])!r}")
 finally:
     win32gui.PostMessage(box["top"], win32con.WM_CLOSE, 0, 0)
     thread.join(3)
     home.cleanup()
-print("readonly fields verification passed" if not failed else f"FAILED {len(failed)}")
+print("field targets verification passed" if not failed else f"FAILED {len(failed)}")
 sys.exit(1 if failed else 0)

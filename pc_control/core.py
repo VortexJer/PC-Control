@@ -2535,7 +2535,14 @@ def normalize_key(name):
     return "+".join(KEY_ALIASES.get(p, p) for p in parts if p)
 
 
-def key(query, name, point=None):
+def _own_window(hwnd, item):
+    """(item, its hwnd) when the listed element `item` is a control with its own window inside `hwnd`; else (None, 0)."""
+    it = _state.get(hwnd, {}).get("items", {}).get(item)
+    nh = _native(it.ctrl)[0] if it is not None and it.ctrl is not None else 0
+    return (it, nh) if nh and nh != hwnd and win32gui.IsChild(hwnd, nh) else (None, 0)
+
+
+def key(query, name, point=None, item=None):
     """Single keys by message, no focus. Shortcuts (ctrl+s...) go through actions.shortcut: the app's own command, never real keys."""
     hwnd = find_window(query)
     name = normalize_key(name); parts = name.split("+")
@@ -2570,6 +2577,18 @@ def key(query, name, point=None):
     if len(parts) == 1 and parts[0] not in _VK and len(parts[0]) > 1:
         return f"did not press '{name}': unknown key. Keys: {', '.join(_VK)}; shortcuts like ctrl+s"
     if len(parts) == 1 and parts[0] in _VK:
+        aimed, control = _own_window(hwnd, item)                # an explicit target beats "wherever the app's focus is"
+        if aimed is not None and "richedit" not in _native(aimed.ctrl)[1]:
+            blocked = _not_writable(hwnd, aimed.ctrl, control)
+            if blocked:
+                return f"did not press: the target is {blocked}; nothing was changed"
+            if is_secret_field(aimed):
+                return "did not press: keys are never sent into a password field"
+            if not wait_free_keys(hwnd):
+                return "did not press the key: you are holding a modifier key, or typing in this same window, and it would mix with your input; retry in a moment"
+            vk = _VK[parts[0]]
+            win32gui.PostMessage(control, win32con.WM_KEYDOWN, vk, key_lparam(vk)); win32gui.PostMessage(control, win32con.WM_KEYUP, vk, key_lparam(vk, True))
+            return "ok (key sent by message to the target control)"
         documents = [it for it in _state.get(hwnd, {}).get("items", {}).values()
                      if getattr(it, "kind", "") == "document" and it.ctrl is not None
                      and "richedit" in _native(it.ctrl)[1] and not is_secret_field(it)]
