@@ -2639,13 +2639,13 @@ def _own_window(hwnd, item):
 
 
 def _unselected_entry(it, control):
-    """A key on a list or tree acts on its SELECTED entry: True when the aimed entry is known not to be it."""
+    """A key on a list or tree acts on its SELECTED entry: True unless the aimed entry says it is that one."""
     if _native(it.ctrl)[0] == control:
         return False
     try:
         return not it.ctrl.GetSelectionItemPattern().IsSelected
     except Exception:
-        return False
+        return True                                        # unknown: a delete key must not land on whatever else is selected
 
 
 def key(query, name, point=None, item=None):
@@ -2691,7 +2691,7 @@ def key(query, name, point=None, item=None):
             if is_secret_field(aimed):
                 return "did not press: keys are never sent into a password field"
             if _unselected_entry(aimed, control):
-                return f"did not press: a key acts on the selected entry and «{aimed.name[:40]}» is not it: click it first"
+                return f"did not press: a key acts on the selected entry and «{aimed.name[:40]}» is not known to be it: click it first, or send the key without target"
             if not wait_free_keys(hwnd):
                 return "did not press the key: you are holding a modifier key, or typing in this same window, and it would mix with your input; retry in a moment"
             vk = _VK[parts[0]]

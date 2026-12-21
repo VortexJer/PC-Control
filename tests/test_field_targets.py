@@ -162,6 +162,11 @@ try:
     said = core.key(hwnd, "delete", item=96)
     time.sleep(0.2)
     check("a key aimed at another entry is refused", said.startswith("did not press") and read(box["normal"]) == "bc", f"{said} | {read(box['normal'])!r}")
+    st[94] = core.Item("listitem", "unknown", (0, 0, 1, 1), NS(NativeWindowHandle=0, GetParentControl=lambda: parent, IsEnabled=True, IsPassword=False,
+                       Name="unknown", AutomationId="", HelpText=""), "uia", True)              # nothing says whether it is selected
+    said = core.key(hwnd, "delete", item=94)
+    time.sleep(0.2)
+    check("an entry that cannot say it is selected gets no key", said.startswith("did not press") and read(box["normal"]) == "bc", f"{said} | {read(box['normal'])!r}")
     st[95] = core.Item("document", "notes", (0, 0, 1, 1), NS(NativeWindowHandle=box["lines"]), "uia", True)
     from unittest.mock import patch
     with patch.object(core, "_native", side_effect=lambda c, real=core._native: (box["lines"], "richedit50w") if c is st[95].ctrl else real(c)), \
