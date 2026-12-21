@@ -851,8 +851,10 @@ def native_editors(hwnd, rect, known=()):
             if r <= l or b <= t:
                 continue
             c = auto.ControlFromHandle(h)
-            name = (c.Name or "").strip() or fallback_name(c, "ComboBoxControl")
-            it = Item("combobox", name, (l - rect[0], t - rect[1], r - rect[0], b - rect[1]), c, "uia", True)
+            kind = c.ControlTypeName
+            name = (c.Name or "").strip() or fallback_name(c, kind)
+            it = Item(kind[:-7].lower(), name, (l - rect[0], t - rect[1], r - rect[0], b - rect[1]),
+                      c, "uia", True)
             it.host = h
             if _covered(hwnd, it):
                 continue
@@ -1257,7 +1259,7 @@ def changes(query):
         except Exception:
             return "change not measurable right now (the Java app did not answer): call look()"
     else:
-        now = {line_key(i) for i in walk_uia(hwnd, rect, offscreen_ok=bool(win32gui.IsIconic(hwnd)))}
+        now = {line_key(i) for i in tree(hwnd, rect, offscreen_ok=bool(win32gui.IsIconic(hwnd)))}
     before = st["lines"]; st["lines"] = now
     add, rem = sorted(now - before), sorted(before - now)
     if not add and not rem:

@@ -108,6 +108,8 @@ class ValueControlsTests(unittest.TestCase):
                     self.assertEqual(items[0].value, "2026-01-01")
                     self.assertEqual(items[0].aid, "Fecha")
                     self.assertEqual(items[0].host, 101)
+                    self.assertEqual(items[0].kind, "pane")
+                    self.assertIsNone(core.identity_problem(items[0], ("pane", "Fecha", "Fecha")))
                     for secret in ("password", "help"):
                         c.IsPassword = secret == "password"
                         c.HelpText = "PIN" if secret == "help" else ""
@@ -119,6 +121,31 @@ class ValueControlsTests(unittest.TestCase):
                     c.HelpText = ""
                     c.GetLegacyIAccessiblePattern.return_value = None
                     self.assertEqual(core.native_editors(1, (0, 0, 200, 200))[0].value, "")
+
+    def test_changes_uses_same_readers(self):
+        for minimized in (False, True):
+            with self.subTest(minimized=minimized), ExitStack() as stack:
+                date = core.Item("pane", "Fecha", (10, 20, 110, 40))
+                date.value = "2026-01-01"
+                state = {1: {"mode": "uia", "lines": {core.line_key(date)}}}
+                stack.enter_context(patch.object(core, "_state", state))
+                stack.enter_context(patch.object(core, "find_window", return_value=1))
+                stack.enter_context(patch.object(core, "surface", return_value="native"))
+                stack.enter_context(patch.object(core, "slow_uia", return_value=False))
+                stack.enter_context(patch.object(core, "popup_windows", return_value=[]))
+                walk = stack.enter_context(patch.object(core, "walk_uia", side_effect=lambda *a, **kw: []))
+                native = stack.enter_context(patch.object(core, "native_editors", return_value=[date]))
+                stack.enter_context(patch.object(core.win32gui, "IsWindow", return_value=True))
+                stack.enter_context(patch.object(core.win32gui, "IsIconic", return_value=minimized))
+                stack.enter_context(patch.object(core.win32gui, "GetWindowRect", return_value=(0, 0, 200, 200)))
+                self.assertEqual(core.changes(1), "no changes")
+                walk.assert_called_with(1, (0, 0, 200, 200), offscreen_ok=minimized, budget_s=6.0)
+                date.value = "2026-02-02"
+                changed = core.changes(1)
+                self.assertIn("+ Fecha=2026-02-02", changed)
+                self.assertIn("- Fecha=2026-01-01", changed)
+                native.return_value = []
+                self.assertEqual(core.changes(1), "- Fecha=2026-02-02")
 
 
 def live(executable):
@@ -140,6 +167,7 @@ def live(executable):
         matching = [it for it in items if it.name == name]
         assert len(matching) == 1, (name, "missing or duplicate")
         assert matching[0].value == str(reference[name]), (name, matching[0].value, reference[name])
+        assert core.identity_problem(matching[0]) is None, (name, "incorrect provider identity")
         print(f"{name}={matching[0].value}")
     links = [it for it in items if it.name == "Ayuda" and it.kind == "hyperlink"]
     assert len(links) == 1 and links[0].clickable, "Missing actionable child hyperlink"
@@ -150,16 +178,27 @@ def live(executable):
     assert core.win32gui.GetWindowRect(hwnd) == before_rect, "Fixture geometry changed"
     assert core.win32gui.GetWindowPlacement(hwnd) == before_placement, "Fixture state changed"
     print(f"Ayuda=hyperlink {r.width()}x{r.height()}")
+    delta = core.changes(hwnd)
+    assert "Fecha" not in delta and "Volumen" not in delta, delta
     print("live native control verification passed")
 
 
 if __name__ == "__main__":
-    if len(sys.argv) == 3 and sys.argv[1] == "--live":
+    if len(sys.argv) == 3 and sys.argv[1] in ("--live", "--changes"):
+        if sys.argv[1] == "--changes":
+            suite = unittest.TestSuite([ValueControlsTests("test_changes_uses_same_readers"),
+                                        ValueControlsTests("test_native_dates")])
+            result = unittest.TextTestRunner(verbosity=0).run(suite)
+            if not result.wasSuccessful():
+                raise SystemExit(1)
         live(sys.argv[2])
+        if sys.argv[1] == "--changes":
+            print("native change comparison verification passed")
     elif len(sys.argv) != 1:
-        raise SystemExit("Usage: test_value_controls.py [--live EXISTING_FIXTURE_EXE]")
+        raise SystemExit("Usage: test_value_controls.py [--live|--changes EXISTING_FIXTURE_EXE]")
     else:
-        result = unittest.TextTestRunner(verbosity=0).run(unittest.defaultTestLoader.loadTestsFromTestCase(ValueControlsTests))
+        suite = unittest.defaultTestLoader.loadTestsFromTestCase(ValueControlsTests)
+        result = unittest.TextTestRunner(verbosity=0).run(suite)
         if not result.wasSuccessful():
             raise SystemExit(1)
         print("native control unit verification passed")
