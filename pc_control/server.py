@@ -1628,7 +1628,13 @@ def _foreground_is(r):
 def _open_console(command):
     """A console program (cmd, powershell) needs a console of its OWN: started like any app it would live inside the server's hidden one."""
     si = core.quiet_startup(7)                                             # minimized, no focus
-    p = subprocess.Popen(command, creationflags=0x10, startupinfo=si, cwd=core.app_dir(command))             # CREATE_NEW_CONSOLE
+    # "ignore Ctrl+C" is inherited: whoever launched this server may have set it, and then nothing in the new console could be
+    # interrupted. Off for the launch; on again after it, so a Ctrl+C meant for the client never stops the server.
+    ctypes.windll.kernel32.SetConsoleCtrlHandler(None, False)
+    try:
+        p = subprocess.Popen(command, creationflags=0x10, startupinfo=si, cwd=core.app_dir(command))         # CREATE_NEW_CONSOLE
+    finally:
+        ctypes.windll.kernel32.SetConsoleCtrlHandler(None, True)
     t0, hw = time.time(), 0
     while time.time() - t0 < 8 and not hw:
         try:
