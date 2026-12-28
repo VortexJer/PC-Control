@@ -1,9 +1,9 @@
-"""The README's tested-apps table stays honest: the apps the public asked for are listed, every "verified" row points to a test file
+"""The tested-apps table (docs/tested-apps.md) stays honest: the apps the public asked for are listed, every "verified" row points to a test file
 that exists (or a dated hands-on check), and nothing untested is called verified."""
 import os, re, sys
 sys.stdout.reconfigure(encoding="utf-8")
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-text = open(os.path.join(ROOT, "README.md"), encoding="utf-8").read()
+text = open(os.path.join(ROOT, "docs", "tested-apps.md"), encoding="utf-8").read()
 sec = text[text.index("## Tested with"):]
 sec = sec[:sec.index("\n## ", 5)]
 rows = [[c.strip() for c in line.strip().strip("|").split("|")] for line in sec.splitlines()

@@ -50,7 +50,7 @@ for f in files:
 checks = {
     "no personal data": not problems,
     "MIT LICENSE": "MIT License" in open(os.path.join(ROOT, "LICENSE"), encoding="utf-8").read(),
-    "README with sections": all(h in open(os.path.join(ROOT, "README.md"), encoding="utf-8").read() for h in ("## Install", "## Uninstall", "## Permission modes", "## License")),
+    "README with sections": all(h in open(os.path.join(ROOT, "README.md"), encoding="utf-8").read() for h in ("## Install", "## Update and uninstall", "## You decide", "## License")),
     "requirements.txt": os.path.getsize(os.path.join(ROOT, "requirements.txt")) > 50,
     ".gitignore ignores GATES.md": "GATES.md" in open(os.path.join(ROOT, ".gitignore"), encoding="utf-8").read(),
 }
