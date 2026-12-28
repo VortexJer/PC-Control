@@ -36,12 +36,12 @@ files = []
 import subprocess
 try:                                            # what can be published: tracked files plus new ones git does not ignore
     listed = subprocess.run(["git", "ls-files", "-co", "--exclude-standard"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.splitlines()
-    files = [os.path.join(ROOT, f) for f in listed if os.path.basename(f) not in SKIP_FILES and not f.endswith((".jpg", ".png", ".pyc"))
+    files = [os.path.join(ROOT, f) for f in listed if os.path.basename(f) not in SKIP_FILES and not f.endswith((".jpg", ".png", ".webp", ".pyc"))
              and not set(f.split("/")[:-1]) & set(SKIP_DIRS) and os.path.isfile(os.path.join(ROOT, f))]
 except (OSError, subprocess.CalledProcessError):
     for dp, dn, fn in os.walk(ROOT):
         dn[:] = [d for d in dn if d not in SKIP_DIRS and d not in (".goldentokens", ".unlazy")]
-        files += [os.path.join(dp, f) for f in fn if f not in SKIP_FILES and not f.endswith((".jpg", ".png", ".pyc"))]
+        files += [os.path.join(dp, f) for f in fn if f not in SKIP_FILES and not f.endswith((".jpg", ".png", ".webp", ".pyc"))]
 problems = {}
 for f in files:
     hits = scan(open(f, encoding="utf-8", errors="ignore").read(), PERSONAL)
