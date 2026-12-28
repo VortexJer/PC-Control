@@ -20,6 +20,23 @@ def is_cell(target):
     return bool(CELL.match(str(target or ""))) and not str(target).strip().isdigit()
 
 
+def cell_id(hwnd, target):
+    """The address behind a look() id that names a cell of the grid ("D2"), or None. Writing such an id through UI Automation reads back
+    fine and leaves the sheet empty, so it has to go through write()."""
+    from . import core
+    t = str(target or "").strip().strip("[]")
+    if not t.isdigit():
+        return None
+    it = core._state.get(hwnd, {}).get("items", {}).get(int(t))
+    name = (getattr(it, "name", "") or "").strip()
+    if not is_cell(name):
+        return None
+    try:
+        return name if it.ctrl.ControlTypeName == "DataItemControl" else None
+    except Exception:
+        return None
+
+
 def excel_app(hwnd):
     """The Excel Application that owns this window (through the window's native object model, not 'the first Excel running')."""
     import pythoncom, win32com.client, win32gui

@@ -17,8 +17,8 @@
 
 PC-Control is an MCP server that lets **Claude Code**, **Codex** and other agents read and operate the apps on your Windows PC. It talks to each app through its own interfaces instead of taking your mouse and keyboard, so you can keep working while it does.
 
-<p align="center"><img src="https://raw.githubusercontent.com/VortexJer/PC-Control/main/docs/demo.gif" alt="Illustration: you write in Word while Claude fills in an Excel sheet behind it" width="860"></p>
-<p align="center"><sub>Illustration of the idea. For the real thing on your own screen, run <code>python tools/demo.py</code> from a clone.</sub></p>
+<p align="center"><img src="https://raw.githubusercontent.com/VortexJer/PC-Control/main/docs/demo.webp" alt="An orange pointer goes down a column of Excel, writing a formula in each cell and then the total" width="860"></p>
+<p align="center"><sub>PC-Control filling in a real Excel sheet that was off screen the whole time. The orange pointer is Claude, drawn where each action landed.</sub></p>
 
 ## Install
 
@@ -48,6 +48,17 @@ It also installs into Antigravity, Gemini, Cursor, OpenCode, Windsurf, VS Code, 
 - **It checks before it clicks.** Between looking and acting, a button can change. PC-Control looks at the live control again and refuses if it is no longer the same one.
 - **It says when something did not work.** An action with no visible effect is reported that way, not as a success.
 - **It is cheap to run.** Each window is sent as text or as an image, whichever costs fewer tokens. After an action, only what changed.
+
+## What an action looks like
+
+You ask for the total. The agent writes in the cell and gets back what the sheet shows now, not just "done":
+
+```
+type  D7  =SUM(D2:D6)
+→ ok (Excel through COM: D7 of «Sheet1» now shows «335.35»)
+```
+
+If it goes wrong, it says so: `WARNING: the formula gives an error`, or `did not type`, with the reason.
 
 ## You decide
 
@@ -81,6 +92,14 @@ By default PC-Control follows the permission mode of your agent. Windows such as
 37 apps were driven in total. [How each one was tested, and the known limits](https://github.com/VortexJer/PC-Control/blob/main/docs/tested-apps.md).
 
 Two limits worth knowing first: apps running **as administrator** cannot be reached, and a **minimized browser** hides its page.
+
+## If something goes wrong
+
+- **The agent does not see the tools.** Open a new session after installing. `pc-control status` tells you whether it is connected.
+- **It cannot reach a window.** If that app runs as administrator, close it and open it normally.
+- **It reads a browser as empty.** Restore it: a minimized browser hides its page.
+- **It asks too often, or too little.** Change the [mode](#you-decide).
+- **You want it to stop right now.** `pc-control pause`.
 
 ## Update and uninstall
 

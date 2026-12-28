@@ -53,6 +53,14 @@ try:
     check("a formula error is reported", "WARNING" in out, out)
     out = R(lambda: office.write(hw, "E3", "=)(+"))
     check("an invalid formula is refused, not crashed", out.startswith("did not type"), out)
+    R(lambda: core.look(str(hw)))
+    ids = {v.name: i for i, v in R(lambda: core._state[hw]["items"]).items()}
+    cell = R(lambda: office.cell_id(hw, str(ids.get("F2"))))
+    check("a cell chosen by its look id becomes its address", cell == "F2", cell)
+    out = R(lambda: office.write(hw, cell, "by id")) if cell else ""
+    v = R(lambda: office.word.call(lambda: office.excel_app(hw).ActiveSheet.Range("F2").Value))
+    check("and it is really written", v == "by id", out)
+    check("a ribbon button's id is not a cell", all(R(lambda i=i: office.cell_id(hw, str(i))) is None for n, i in ids.items() if not office.is_cell(n)))
     sel1 = R(lambda: office.word.call(lambda: office.excel_app(hw).Selection.Address))
     check("the user's selection is not touched", sel0 == sel1, f"{sel0} -> {sel1}")
     combo = R(lambda: office.save_combo(hw)); other = ("ctrl", "s") if combo == ("ctrl", "g") else ("ctrl", "g")

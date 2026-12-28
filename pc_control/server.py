@@ -1269,9 +1269,10 @@ def type(window: str, target: str = "", text: str = "", replace: bool = False, c
             except ValueError:
                 raise ToolError("the volume takes a level 0-100, or mute / unmute")
             return _volume_answer(before, audio.set_level(level), f"set to {level:g}")
-        if office.is_excel(hwnd) and office.is_cell(target):  # Excel: a cell by address (B3, Sheet2!A1), never the user's selection
-            policy.check_type(policy.mode(), str(target), False)
-            return _act(hwnd, hidden, lambda: office.write(hwnd, str(target), text) or "did not type: this Excel window exposes no workbook")
+        cell = office.is_excel(hwnd) and (str(target) if office.is_cell(target) else office.cell_id(hwnd, target))
+        if cell:                                             # Excel: a cell by address (B3, Sheet2!A1) or look() id, never the user's selection
+            policy.check_type(policy.mode(), cell, False)
+            return _act(hwnd, hidden, lambda: office.write(hwnd, cell, text) or "did not type: this Excel window exposes no workbook")
         if office.is_powerpoint(hwnd) and office.is_slide_target(target):   # a box of a slide by address, never the selection
             policy.check_type(policy.mode(), str(target), False)
             return _act(hwnd, hidden, lambda: office.powerpoint_write(hwnd, str(target), text, replace)
